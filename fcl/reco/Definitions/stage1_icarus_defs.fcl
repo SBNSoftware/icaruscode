@@ -444,11 +444,11 @@ icarus_stage1_producers.caloskimCalorimetryCryoW.TrackModuleLabel:              
 #icarus_stage1_producers.pandoraGausCryoE.ConfigFile:                                            "PandoraSettings_Master_ICARUS_RawICARUS.xml"
 
 # Also fix hit label for CRT-(pandora) TPC tagging
-icarus_stage1_producers.CRTT0Tagging.HitLabel:                                                    ["combineHitsCryoE", "combineHitsCryoW"]
+icarus_stage1_producers.CRTT0Tagging.HitLabel:                                                    ["pandoraCluster3DCryoE", "pandoraCluster3DCryoW"]
 
 # Override labels for ntupler
-icarus_stage1_analyzers.caloskimE.HITproducer: "combineHitsCryoE"
-icarus_stage1_analyzers.caloskimW.HITproducer: "combineHitsCryoW"
+icarus_stage1_analyzers.caloskimE.HITproducer: "pandoraCluster3DCryoE"
+icarus_stage1_analyzers.caloskimW.HITproducer: "pandoraCluster3DCryoW"
 
 ## Definitions for shower finding (both single and by cryostat)
 icarus_stage1_producers.SBNShowerGausCryoW.PFParticleLabel:                                      "pandoraGausCryoW"

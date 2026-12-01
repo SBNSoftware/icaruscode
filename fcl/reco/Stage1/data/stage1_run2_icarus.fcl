@@ -30,6 +30,13 @@ physics.analyzers.caloskimW.SelectEvents: [reco]
 physics.producers.pandoraGausCryoE.HitFinderModuleLabel: "combineHitsCryoE"
 physics.producers.pandoraGausCryoW.HitFinderModuleLabel: "combineHitsCryoW"
 
+# Pandora only chain should be still using the combineHits* modules -- also for the CRTT0Tagging
+physics.producers.CRTT0Tagging.HitLabel: ["combineHitsCryoE", "combineHitsCryoW"]
+
+# Pandora only chain should be still using the combineHits* modules -- also for the caloSkim
+physics.analyzers.caloskimE.HITproducer: "combineHitsCryoE"
+physics.analyzers.caloskimW.HITproducer: "combineHitsCryoW"
+
 # Disabled Space-Charge service for calorimetry
 services.SpaceChargeService: {
     EnableCalEfieldSCE: false

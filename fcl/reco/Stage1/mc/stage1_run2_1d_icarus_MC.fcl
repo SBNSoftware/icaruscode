@@ -25,3 +25,8 @@ physics.producers.pandoraCluster3DCryoE.Hit3DBuilderAlg.HitFinderTagVec: ["gaush
 #   (using updatold, not updated, cluster3D instance) 
 physics.producers.pandoraGausCryoE.HitFinderModuleLabel:   "pandoraCluster3DCryoE"
 physics.producers.pandoraGausCryoW.HitFinderModuleLabel:   "pandoraCluster3DCryoW"
+
+physics.producers.CRTT0Tagging.HitLabel:    ["pandoraCluster3DCryoE", "pandoraCluster3DCryoW"]
+
+physics.analyzers.caloskimE.HITproducer: "pandoraCluster3DCryoE"
+physics.analyzers.caloskimW.HITproducer: "pandoraCluster3DCryoW"
