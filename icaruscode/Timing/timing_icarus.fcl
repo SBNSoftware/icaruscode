@@ -21,6 +21,8 @@ icarus_ophit_timing_correction:
     InputLabels:         ["ophit"]
     CorrectLaser:        true
     CorrectCosmics:      true
+    CorrectBoardPhase:   true
+    BeamSignalLabels:    [ "beamTiming:RWM", "beamTiming:EW" ]
     Verbose:             false
 }
 

@@ -473,7 +473,7 @@ double opana::ICARUSBeamStructureAna::getRWMRelativeTime(int channel, double t)
     return sbn::timing::NoTime;
   }
 
-  double rwm_trigger = rwm.startTime; // rwm time w.r.t. trigger time [us]
+  double rwm_trigger = rwm.relTime; // rwm time w.r.t. trigger time [us]
   return (t - rwm_trigger);
 }
 

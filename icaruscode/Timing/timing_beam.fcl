@@ -10,7 +10,10 @@ icarus_beam_signal_extractor:
     RWMlabel: "daqPMT:RWM"
     TriggerCorrectionLabel: "daqPMT:globtrg"
     TimeExtractionMethod: "InterpolatedCF"  # or "ConstantFraction", "LogisticFit"
-    ApplyConsensusFiltering: false # consensus logic still under validation
+    ApplyPhaseFiltering: true      # board phase correction
+    PhaseTolerance: 0.003          # max distance from a whole number of ticks [us]
+    MinValidCrates: 5              # min crates with a valid signal for the consensus
+    SubstituteMissing: true        # use consensus time for crates missing the signal
     ADCThreshold: 500
     BoardSetup: @local::icarus_V1730_setup
     DebugTree: true

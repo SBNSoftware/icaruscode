@@ -66,7 +66,7 @@ physics:
       beamana:       @local::ICARUSBeamStructureAna
     }
 
-    my_producers: [ triggerconfig, pmtconfig, daqTrigger, daqPMT, daqCRT, ophituncorrected, ophit, beamTiming, opflashCryoE, opflashCryoW, crthit, crtpmt ]
+    my_producers: [ triggerconfig, pmtconfig, daqTrigger, daqPMT, daqCRT, beamTiming, ophituncorrected, ophit, opflashCryoE, opflashCryoW, crthit, crtpmt ]
     my_analyzers: [ beamana ]
 
     trigger_paths: [ my_producers ]
@@ -82,5 +82,5 @@ physics.producers.daqPMT.PMTconfigTag: pmtconfig # required
 physics.producers.daqPMT.TriggerTag:   daqTrigger # required
 physics.producers.ophit.InputLabels:  [ "ophituncorrected" ]
 
-physics.producers.beamTiming.DebugTrees: true
+physics.producers.beamTiming.DebugTree: true
 physics.analyzers.beamana.RWMLabel: "beamTiming:RWM"

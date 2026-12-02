@@ -102,8 +102,8 @@ void icarus::timing::PMTBeamSignalNamespaceConverter::produce(art::Event& e)
         newPMTBeamSignal.digitizerLabel = fPMTBeamSignal[i].digitizerLabel;
         newPMTBeamSignal.crate = fPMTBeamSignal[i].crate;
         newPMTBeamSignal.sample = fPMTBeamSignal[i].sample;
-        newPMTBeamSignal.startTimeAbs = fPMTBeamSignal[i].startTimeAbs;
-        newPMTBeamSignal.startTime = fPMTBeamSignal[i].startTime;
+        newPMTBeamSignal.absTime = fPMTBeamSignal[i].startTimeAbs;
+        newPMTBeamSignal.relTime = fPMTBeamSignal[i].startTime;
         PMTBeamSignalColl->push_back(newPMTBeamSignal);
       }
   }

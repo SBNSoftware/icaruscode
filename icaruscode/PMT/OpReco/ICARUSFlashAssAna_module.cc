@@ -504,7 +504,7 @@ float opana::ICARUSFlashAssAna::getRWMRelativeTime(int channel, float t)
     return sbn::timing::NoTime;
   }
 
-  float rwm_trigger = rwm.startTime; // rwm time w.r.t. trigger time [us]
+  float rwm_trigger = rwm.relTime; // rwm time w.r.t. trigger time [us]
   return (t - rwm_trigger);
 }
 
