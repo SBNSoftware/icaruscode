@@ -80,7 +80,7 @@ namespace icarus::timing
  * *  `PhaseTolerance` (double, default 0.003): maximum distance [&micro;s] of a
  *    signal from a whole number of ticks away from the consensus for its board
  *    phase to be considered known.
- * *  `MinValidCrates` (unsigned int, default 5): minimum number of crates with a
+ * *  `MinValidCrates` (unsigned int, default 6): minimum number of crates with a
  *    valid signal needed to build the consensus.
  * *  `SubstituteMissing` (bool, default true): if a crate is missing its signal
  *    while enough other crates have one, use the consensus time for that crate.
@@ -350,7 +350,7 @@ icarus::timing::PMTBeamSignalsExtractor::PMTBeamSignalsExtractor(fhicl::Paramete
       fBoardBySpecialChannel(extractBoardBySpecialChannel(pset.get<std::vector<fhicl::ParameterSet>>("BoardSetup"))),
       fApplyPhaseFiltering(pset.get<bool>("ApplyPhaseFiltering")),
       fPhaseTolerance(pset.get<double>("PhaseTolerance", 0.003)),
-      fMinValidCrates(pset.get<unsigned int>("MinValidCrates", 5)),
+      fMinValidCrates(pset.get<unsigned int>("MinValidCrates", 6)),
       fSubstituteMissing(pset.get<bool>("SubstituteMissing", true))
 {
   // Call appropriate consumes<>() functions here.
