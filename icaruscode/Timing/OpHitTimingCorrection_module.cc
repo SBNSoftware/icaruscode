@@ -49,18 +49,19 @@ namespace icarus { class OpHitTimingCorrection; }
  * 
  * Optionally, the event-by-event phase of the PMT readout boards is also
  * corrected. Some boards may latch the trigger one clock tick (8 ns) off,
- * event by event so that the static (per-run) cable corrections are not enough.
- * The phase is determined from the phase of each board is determined from the beam signals
+ * changing event by event, so the static (per-run) cable corrections are
+ * not enough. The phase of each board is determined from the beam signals
  * (RWM, read by the C boards, and EW, read by the B boards) by
  * `icarus::timing::PMTBeamSignalsExtractor`, and stored for each PMT channel in
  * `sbn::timing::PMTBeamSignal::boardTimeShift`. When the beam signal data
  * products are available, that shift is subtracted from the hit times, so that
  * they are in the time reference of the crate, like the beam signal times.
-
+ * The shifts are read from the first non-empty collection in
+ * `BeamSignalLabels` (they are the same in all of them).
+ *
  * The data products are not available (or empty) for offbeam gates and in
  * simulation: in that case no phase correction is applied.
- * This is not great, but at the same time no use case exist for such 
- * precision timing in offbeam gates.
+ * No use case currently needs this precision in offbeam gates.
  * 
  * A new collection of hits is produced containing a corrected copy of all the
  * hits from the input collections.
@@ -92,7 +93,7 @@ namespace icarus { class OpHitTimingCorrection; }
  * * `CorrectCosmics` (flag, default: `true`): if set, applies the correction
  *   extracted from cosmic ray analysis. This is a correction on top of the one
  *   from the laser, so `CorrectLaser` must also be set.
- * * `CorrectBoardPhase` (flag, default: `true`): if set, applies the
+ * * `CorrectBoardPhase` (flag, default: `false`): if set, applies the
  *   event-by-event board phase correction from the beam signal data products
  *   in `BeamSignalLabels`, when they are available in the event. If not set,
  *   those data products are not read at all.

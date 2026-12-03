@@ -16,7 +16,7 @@ icarus_beam_signal_extractor:
     SubstituteMissing: true        # use consensus time for crates missing the signal
     ADCThreshold: 500
     BoardSetup: @local::icarus_V1730_setup
-    DebugTree: true
+    DebugTree: false
     SaveWaveforms: false
 }
 

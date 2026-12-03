@@ -1,5 +1,6 @@
 # add timing corrections to optical path by overriding ophit
 physics.producers.ophit: @local::icarus_ophit_timing_correction
+physics.producers.ophit.CorrectBoardPhase: false
 
 # Exclude crthit from path -- not needed since it's included at overlay stage
 physics.path: [   @sequence::icarus_stage0_overlay_PMT, 
