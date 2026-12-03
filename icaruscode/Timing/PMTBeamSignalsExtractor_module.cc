@@ -19,12 +19,14 @@
 #include "icaruscode/Decode/ChannelMapping/IICARUSChannelMap.h"
 #include "icaruscode/IcarusObj/PMTWaveformTimeCorrection.h"
 #include "sbnobj/Common/PMT/Data/PMTBeamSignal.hh"
+#include "icaruscode/Timing/Tools/PulseStartExtractor.h"
 #include "lardataalg/DetectorInfo/DetectorTimingTypes.h" // electronics_time
 #include "lardataalg/Utilities/quantities/spacetime.h"
 #include "lardataobj/RawData/OpDetWaveform.h"
 #include "lardataobj/RawData/TriggerData.h"
 
 #include "TTree.h"
+#include "TMath.h"
 
 #include <memory>
 #include <vector>
@@ -34,6 +36,8 @@
 #include <utility>
 #include <cstddef>
 #include <array>
+#include <cmath>
+#include <unordered_set>
 
 namespace icarus::timing
 {
@@ -65,61 +69,127 @@ namespace icarus::timing
  *    V1730 setup from `CAEN_V1730_setup_icarus.fcl` mapping the special signals.
  *    It is meant to be the same configuration as used by the PMT decoding
  *    (see `BoardSetup` configuration parameter in `icarus::DaqDecoderICARUSPMT`).
-
+ * *  `TimeExtractionMethod` (string): pulse start time extraction method. 
+ *     @see icarus::timing::PulseStartExtractor for details and options.
  * *  `ADCThreshold` (int): detection threshold to avoid cross-talk
  *    noise if one signal is missing from its waveform.
- * *  `DebugTrees` (bool): flag to produce plain ROOT trees for debugging.
- * *  `SaveWaveforms` (bool): flag to save full waveforms in the debug trees.
+ * *  `ApplyPhaseFiltering` (bool): if true, classify the clock phase of each
+ *    board recording a special signal using the consensus among all crates
+ *    (see "Board phase classification" below), correct the signal times for it
+ *    and store the phase of each board in the output.
+ * *  `PhaseTolerance` (double, default 0.003): maximum distance [&micro;s] of a
+ *    signal from a whole number of ticks away from the consensus for its board
+ *    phase to be considered known.
+ * *  `MinValidCrates` (unsigned int, default 6): minimum number of crates with a
+ *    valid signal needed to build the consensus.
+ * *  `SubstituteMissing` (bool, default true): if a crate is missing its signal
+ *    while enough other crates have one, use the consensus time for that crate.
+ * *  `DebugTree` (bool): flag to produce plain ROOT tree for debugging.
+ * *  `SaveWaveforms` (bool): flag to save full waveforms in the debug tree.
  *
  * Signal timing extraction
  * -------------------------
  *
- * The algorithm is quite unsophisticated and follows what is done for
- * the digitized trigger signal in `PMTWaveformTimeCorrectionExtractor`.
- * The reference signal is expected to be a sharp square wave in negative
- * polarity. The time is based on the front side of that wave:
+ * The RWM/EW signals are expected to be a sharp square wave in negative
+ * polarity. The time of the correction is based on the front side of that wave.
+ * The extraction is perfomed by `icarus::timing::PulseStartExtractor` by
+ * specifying one of the available extraction methods (constant-fraction discrimination,
+ * interpolated constant-fraction discrimination, logistic function fit) and an ADC
+ * threshold for the signal identification.
+ * @see `icarus::timing::PulseStartExtractor` for details.
  *
- *  * the absolute minimum of the waveform is found
- *  * an interval starting 20 ticks before that minimum is considered
- *  * the baseline level is defined as the value at the start of that interval
- *  * if the baseline-minimum difference is below a threshold, it is assumed to be noise
- *    and no time is returned
- *  * if not, the start time is set to the exact tick with an amplitude exceeding 20%
- *    of the minimum of the signal from the baseline
+ * The extracted times are then corrected using the standard waveform time corrections
+ * based on the digitized trigger signals (`icarus::timing::PMTWaveformTimeCorrection`).
+ * After this step, times should match between crates apart from small, stable
+ * offsets (about 1 ns) and the fit resolution.
+ *
+ * Phase filtering and correction
+ * ---------------------------
+ *
+ * Unfortunately, some PMT digitizer boards latch the trigger one clock tick (8 ns) off,
+ * intermittently and event by event. As a result, the phase added via the cable corrections
+ * might not be enough for all events becuase it is static (per-run).
+ * By enabling by `ApplyPhaseFiltering`, the phase of each board recording a special signal is
+ * decided event by event, using the redundancy of the 8 crates. 
+ * Board A of each crate defines the time reference of the crate (its phase is 0 by definition);
+ * the RWM and EW signals are recorded by boards C and B respectively, and their phases are
+ * classified independently for each kind of signal:
+ *
+ *  1. if fewer than `MinValidCrates` crates have a valid signal, the phase of
+ *     all the boards is unknown and nothing is changed;
+ *  2. the reference is the lower median of the valid signal times of all
+ *     crates (both cryostats: several crates of the same cryostat may be
+ *     shifted together). The lower median picks the unshifted state even when
+ *     half of the crates are shifted;
+ *  3. each board phase is `k = round((t - ref) / 8 ns)` board clock ticks; it is
+ *     considered known only if `|k| <= 1` and the remainder is smaller than
+ *     `PhaseTolerance`, otherwise the signal is left as measured;
+ *  4. the signal time is corrected by exactly `k` ticks, so that it is
+ *     expressed in the crate reference;
+ *  5. a crate missing its signal is assigned (if `SubstituteMissing`) the
+ *     median of the signals with `k = 0`; the phase of its board is unknown.
+ *
+ * The phase of the board reading each PMT channel is stored in the output
+ * (`sbn::timing::PMTBeamSignal::boardTimeShift`, `0` if unknown), with the
+ * same value in the RWM and EW collections. Since the phase is also 
+ * needed on the hits, these products shoudl also be passed to 
+ * `icarus::OpHitTimingCorrection` which reads it and applies it 
+ * to the optical hit times.
  *
  *
  * Output products
  * -------------------------
  *
  * This modules produces two `std::vector<sbn::timing::PMTBeamSignal>`
- * with 360 elements each, representing the relevent RWM or EW time for
+ * with 360 elements each, representing the relevant RWM or EW time for
  * the corresponding PMT channel. When the discrimination algorithm decides
  * the "peak" on a waveform to be noise, the corresponding entries are placed
  * into the vector with an invalid value (`isValid()` returns `false`,
  * but the identification data fields are correctly set).
  *
+ * Each element stores the steps of the signal time extraction for the crate
+ * of its channel: the `sample` found, the `rawTime` it converts to (with the
+ * trigger correction), the `tickPhase` of the board recording the signal and
+ * the final `absTime` (`relTime` relative to the trigger) after phase
+ * filtering; and the phase of the board reading the channel (`boardTimeShift`).
+ *
  * If the event is offbeam, these vectors are produced empty.
  *
- * *
+ * 
  * Debugging tree
  * ---------------
  *
- * There are two debugging trees, enabled by `DebugTrees`, one for the Early Warning (EW) signals,
- * named after the instance name of `EWlabel`, and one for the Resistive Wall Monitor (RWM) signals,
- * named after the instance name of `RWMlabel`. Each entry in the tree represents a single signal
- * in an event (thus, typically for ICARUS there are 8 entries per event).
+ * The debugging tree, enabled by `DebugTree`, contains both Early Warning (EW) signals,
+ * named after the instance name of `EWlabel`, and Resistive Wall Monitor (RWM) signals,
+ * named after the instance name of `RWMlabel`. Each entry in the tree represents what a
+ * PMT crate sees in an event (thus, typically for ICARUS there are 8 entries per event).
  * The content of an entry includes:
- *   * `run`, `event`: identifier of the event.
+ *   * `run`, `event`: identifier of the run/event.
  *   * `timestamp`: timestamp of the event (in UTC), truncated at the second.
- *   * `n_channels`: the number of special signal channels in the event.
- *   * `channel`: the special channel nummber assigned to this signal.
- *   * `wfstart`: (uncorrected) waveform time start.
- *   * `sample`: the sample number in the waveform at which the signal was found.
- *   * `utime_abs`: uncorrected signal time [&micro;s]
- *   * `time_abs`:  corrected signal time [&micro;s]
- *   * `time`: corrected signal time (relative to the trigger time) [&micro;s]
- *   * `nsize` (only if `SaveWaveforms` is set): number of samples in waveform
- *   * `wf` (only if `SaveWaveforms` is set): full waveform.
+ *   * `n_crates`: number of crates with special signals in the event.
+ *   * `crate`: string identifier for the PMT crate (eg, EE-BOT).
+ *   * `rmw_channel`: special RWM channel number assigned to this signal.
+ *   * `rwm_wfstart`: (uncorrected) RWM waveform time start.
+ *   * `rwm_sample`: the sample number in the RWM waveform at which the signal was found.
+ *   * `rwm_utime_abs`: uncorrected RWM signal time [&micro;s].
+ *   * `rwm_itime_abs`: intermediate (corrected) RWM signal time [&micro;s].
+ *   * `rwm_time_abs`:  corrected and adjusted RWM signal time [&micro;s].
+ *   * `rwm_time`: corrected and adjusted RWM signal time (relative to the trigger time) [&micro;s].
+ *   * `rwm_phase_k`: phase of the board recording the RWM signal [ticks] (-99 if unknown).
+ *   * `rwm_resid`: residual of the corrected RWM time from the consensus [&micro;s].
+ *   * `rwm_nsize` (only if `SaveWaveforms` is set): number of samples in RWM waveform.
+ *   * `rwm_wf` (only if `SaveWaveforms` is set): full RWM waveform.
+ *   * `ew_channel`: special EW channel number assigned to this signal.
+ *   * `ew_wfstart`: (uncorrected) EW waveform time start.
+ *   * `ew_sample`: the sample number in the EW waveform at which the signal was found.
+ *   * `ew_utime_abs`: uncorrected EW signal time [&micro;s].
+ *   * `ew_itime_abs`: intermediate (corrected) EW signal time [&micro;s].
+ *   * `ew_time_abs`:  corrected and adjusted EW signal time [&micro;s].
+ *   * `ew_time`: corrected and adjusted EW signal time (relative to the trigger time) [&micro;s].
+ *   * `ew_phase_k`: phase of the board recording the EW signal [ticks] (-99 if unknown).
+ *   * `ew_resid`: residual of the corrected EW time from the consensus [&micro;s].
+ *   * `ew_nsize` (only if `SaveWaveforms` is set): number of samples in EW waveform.
+ *   * `ew_wf` (only if `SaveWaveforms` is set): full EW waveform.
  */
 
 class icarus::timing::PMTBeamSignalsExtractor : public art::EDProducer
@@ -129,27 +199,26 @@ public:
 
   // process waveforms
   void extractBeamSignalTime(art::Event &e, art::InputTag const &label);
-  template <typename T>
-  static T Median(std::vector<T> data);
-  template <typename T>
-  static std::size_t getMaxBin(std::vector<T> const &vv, std::size_t startElement, std::size_t endElement);
-  template <typename T>
-  static std::size_t getMinBin(std::vector<T> const &vv, std::size_t startElement, std::size_t endElement);
-  template <typename T>
-  static std::size_t getStartSample(std::vector<T> const &vv, T thres);
 
-  // unpack the V1730 special channels settings in a useful way
-  static std::map<int, std::string> extractBoardBySpecialChannel(std::vector<fhicl::ParameterSet> const &setup);
+  // classify the clock phase of the boards recording the signals
+  // based on the consensus among crates
+  void classifyBoardPhases(std::string const &l);
 
   // associate times to PMT channels
   void associateBeamSignalsToChannels(art::InputTag const &label);
 
   // trigger-hardware timing correction
-  double getTriggerCorrection(int channel) const;
+  double getTriggerCorrection(unsigned int channel) const;
 
   // quick mapping conversions
-  std::string getDigitizerLabel(int channel) const;
-  std::string getCrate(int channel) const;
+  std::string getDigitizerLabel(unsigned int channel) const;
+  std::string getCrate(unsigned int channel) const;
+
+  // unpack the V1730 special channels settings in a useful way
+  static std::map<int, std::string> extractBoardBySpecialChannel(std::vector<fhicl::ParameterSet> const &setup);
+
+  // fill debug trees
+  void fillDebugTree();
 
   // Plugins should not be copied or assigned.
   PMTBeamSignalsExtractor(PMTBeamSignalsExtractor const &) = delete;
@@ -164,8 +233,8 @@ public:
 private:
   /// Channel mappping
   icarusDB::IICARUSChannelMap const &fChannelMap;
-  /// Save plain ROOT TTrees for debugging
-  bool const fDebugTrees;
+  /// Save plain ROOT TTree for debugging
+  bool const fDebugTree;
   /// Save raw waveforms in debug TTrees
   bool const fSaveWaveforms;
   /// Trigger instance label
@@ -176,13 +245,28 @@ private:
   art::InputTag const fEWlabel;
   /// Trigger-hardware correction instance
   art::InputTag const fTriggerCorrectionLabel;
-  /// Threshold for pulse selection
-  short int const fADCThreshold;
+  /// Manager for pulse start extraction
+  icarus::timing::PulseStartExtractor const fPulseStartExtractor;
   /// Special channel to board association in a map
   std::map<int, std::string> const fBoardBySpecialChannel;
+  /// Apply board phase classification and substitution of missing signals
+  bool const fApplyPhaseFiltering;
+  /// Tolerance on the distance from a whole number of ticks [&micro;s]
+  double const fPhaseTolerance;
+  /// Minimum number of crates with valid signals to build the consensus
+  unsigned int const fMinValidCrates;
+  /// Use consensus time for crates missing the signal
+  bool const fSubstituteMissing;
+
+  /// Special value for unknown board phase
+  static constexpr int kUnknownPhase = sbn::timing::NoPhase;
+  /// Largest board phase (in ticks) that is accepted
+  static constexpr int kMaxPhaseTicks = 1;
 
   /// PMT sample duration [&micro;s]
   static constexpr double fPMTsamplingTick = 0.002;
+  /// PMT board clock tick [&micro;s]: the board phase is a whole number of these
+  static constexpr double fPhaseTickPeriod = 0.008;
   /// Number of PMT channels
   static constexpr std::size_t fNPMTChannels = 360;
 
@@ -191,28 +275,63 @@ private:
   double ftriggerTime;
 
   // output TTrees
-  std::map<std::string, TTree *> fOutTree;
+  TTree* fOutTree;
   // event info
   int m_run;
   int m_event;
   int m_timestamp;
-  // special signal info
-  int m_n_channels;
-  unsigned int m_channel;
-  double m_wfstart;
-  std::size_t m_sample;
-  double m_time;
-  double m_time_abs;
-  double m_utime_abs;
-  std::size_t m_nsize;
-  std::vector<short> m_wf;
+  int m_n_crates;
+  std::string m_crate;
+  // rwm signal info
+  unsigned int m_rwm_channel;
+  double m_rwm_wfstart;
+  double m_rwm_sample;
+  double m_rwm_time;
+  double m_rwm_time_abs;
+  double m_rwm_utime_abs;
+  double m_rwm_itime_abs;
+  int m_rwm_phase_k;
+  double m_rwm_resid;
+  std::size_t m_rwm_nsize;
+  std::vector<short> m_rwm_wf;
+  // ew signal info
+  unsigned int m_ew_channel;
+  double m_ew_wfstart;
+  double m_ew_sample;
+  double m_ew_time;
+  double m_ew_time_abs;
+  double m_ew_utime_abs;
+  double m_ew_itime_abs;
+  int m_ew_phase_k;
+  double m_ew_resid;
+  std::size_t m_ew_nsize;
+  std::vector<short> m_ew_wf;
+
+  /// Struct for storing data
+  struct SignalData {
+    unsigned int channel;
+    std::string diglabel;
+    std::string crate;
+    double wfstart;
+    double sample;
+    double utime_abs;
+    double itime_abs;
+    double time_abs;
+    double time;
+    std::vector<short> wf;
+    int phase_k = kUnknownPhase;        ///< board phase [ticks]
+    double resid = sbn::timing::NoTime; ///< residual from consensus [us]
+  };
 
   // prepare pointers for data products
   using BeamSignalCollection = std::vector<sbn::timing::PMTBeamSignal>;
   using BeamSignalCollectionPtr = std::unique_ptr<BeamSignalCollection>;
 
-  std::map<std::string, std::map<std::string, sbn::timing::PMTBeamSignal>> fBeamSignals;
+  std::map<std::string, std::map<std::string, SignalData>> fBeamSignals;
   std::map<std::string, BeamSignalCollectionPtr> fSignalCollection;
+  /// Phase shift [us] of the boards in the current event, by digitizer label
+  /// (e.g. WW-TOP-C). Boards not in the map have no shift.
+  std::map<std::string, double> fBoardTimeShift;
 };
 
 // -----------------------------------------------------------------------------
@@ -220,14 +339,19 @@ private:
 icarus::timing::PMTBeamSignalsExtractor::PMTBeamSignalsExtractor(fhicl::ParameterSet const &pset)
     : EDProducer{pset},
       fChannelMap(*(art::ServiceHandle<icarusDB::IICARUSChannelMap const>{})),
-      fDebugTrees(pset.get<bool>("DebugTrees")),
+      fDebugTree(pset.get<bool>("DebugTree")),
       fSaveWaveforms(pset.get<bool>("SaveWaveforms")),
       fTriggerLabel(pset.get<art::InputTag>("TriggerLabel")),
       fRWMlabel(pset.get<art::InputTag>("RWMlabel")),
       fEWlabel(pset.get<art::InputTag>("EWlabel")),
       fTriggerCorrectionLabel(pset.get<art::InputTag>("TriggerCorrectionLabel")),
-      fADCThreshold(pset.get<short int>("ADCThreshold")),
-      fBoardBySpecialChannel(extractBoardBySpecialChannel(pset.get<std::vector<fhicl::ParameterSet>>("BoardSetup")))
+      fPulseStartExtractor{ icarus::timing::stringToExtractionMethod.at(pset.get<std::string>("TimeExtractionMethod")), 
+                            pset.get<double>("ADCThreshold")},
+      fBoardBySpecialChannel(extractBoardBySpecialChannel(pset.get<std::vector<fhicl::ParameterSet>>("BoardSetup"))),
+      fApplyPhaseFiltering(pset.get<bool>("ApplyPhaseFiltering")),
+      fPhaseTolerance(pset.get<double>("PhaseTolerance", 0.003)),
+      fMinValidCrates(pset.get<unsigned int>("MinValidCrates", 6)),
+      fSubstituteMissing(pset.get<bool>("SubstituteMissing", true))
 {
   // Call appropriate consumes<>() functions here.
   consumes<std::vector<raw::OpDetWaveform>>(fEWlabel);
@@ -242,36 +366,46 @@ icarus::timing::PMTBeamSignalsExtractor::PMTBeamSignalsExtractor(fhicl::Paramete
 
 void icarus::timing::PMTBeamSignalsExtractor::beginJob()
 {
-  // prepare outupt TTrees if requested
-  if (!fDebugTrees)
+  // prepare outupt TTree if requested
+  if (!fDebugTree)
     return;
 
   art::ServiceHandle<art::TFileService> tfs;
-  std::array const labels{fRWMlabel.instance(), fEWlabel.instance()};
-  for (auto l : labels)
-  {
-    std::string name = l + "tree";
-    std::string desc = l + " info";
-    TTree *tree = tfs->make<TTree>(name.c_str(), desc.c_str());
-    tree->Branch("run", &m_run);
-    tree->Branch("event", &m_event);
-    tree->Branch("timestamp", &m_timestamp);
-    tree->Branch("n_channels", &m_n_channels);
-    tree->Branch("channel", &m_channel);
-    tree->Branch("wfstart", &m_wfstart);
-    tree->Branch("sample", &m_sample);
-    tree->Branch("utime_abs", &m_utime_abs);
-    tree->Branch("time_abs", &m_time_abs);
-    tree->Branch("time", &m_time);
+  std::string name = fRWMlabel.instance() + "_" + fEWlabel.instance() + "_tree";
+  std::string desc = fRWMlabel.instance() + " " + fEWlabel.instance() + " info";
+  fOutTree = tfs->make<TTree>(name.c_str(), desc.c_str());
+  fOutTree->Branch("run", &m_run);
+  fOutTree->Branch("event", &m_event);
+  fOutTree->Branch("timestamp", &m_timestamp);
+  fOutTree->Branch("n_crates", &m_n_crates);
+  fOutTree->Branch("crate", &m_crate);
+  fOutTree->Branch("rwm_channel", &m_rwm_channel);
+  fOutTree->Branch("rwm_wfstart", &m_rwm_wfstart);
+  fOutTree->Branch("rwm_sample", &m_rwm_sample);
+  fOutTree->Branch("rwm_utime_abs", &m_rwm_utime_abs);
+  fOutTree->Branch("rwm_itime_abs", &m_rwm_itime_abs);
+  fOutTree->Branch("rwm_time_abs", &m_rwm_time_abs);
+  fOutTree->Branch("rwm_time", &m_rwm_time);
+  fOutTree->Branch("rwm_phase_k", &m_rwm_phase_k);
+  fOutTree->Branch("rwm_resid", &m_rwm_resid);
+  fOutTree->Branch("ew_channel", &m_ew_channel);
+  fOutTree->Branch("ew_wfstart", &m_ew_wfstart);
+  fOutTree->Branch("ew_sample", &m_ew_sample);
+  fOutTree->Branch("ew_utime_abs", &m_ew_utime_abs);
+  fOutTree->Branch("ew_itime_abs", &m_ew_itime_abs);
+  fOutTree->Branch("ew_time_abs", &m_ew_time_abs);
+  fOutTree->Branch("ew_time", &m_ew_time);
+  fOutTree->Branch("ew_phase_k", &m_ew_phase_k);
+  fOutTree->Branch("ew_resid", &m_ew_resid);
 
-    // add std::vector with full waveforms
-    // this can quickly make the TTrees quite heavy
-    if (fSaveWaveforms)
-    {
-      tree->Branch("nsize", &m_nsize);
-      tree->Branch("wf", &m_wf);
-    }
-    fOutTree[l] = tree;
+  // add std::vector with full waveforms
+  // this can quickly make the TTrees quite heavy
+  if (fSaveWaveforms)
+  {
+    fOutTree->Branch("rwm_nsize", &m_rwm_nsize);
+    fOutTree->Branch("rwm_wf", &m_rwm_wf);
+    fOutTree->Branch("ew_nsize", &m_ew_nsize);
+    fOutTree->Branch("ew_wf", &m_ew_wf);
   }
 }
 
@@ -297,6 +431,7 @@ void icarus::timing::PMTBeamSignalsExtractor::produce(art::Event &e)
 
   // initialize the data products
   fBeamSignals.clear();
+  fBoardTimeShift.clear();
   fSignalCollection[fRWMlabel.instance()] = std::make_unique<BeamSignalCollection>();
   fSignalCollection[fEWlabel.instance()] = std::make_unique<BeamSignalCollection>();
 
@@ -348,17 +483,29 @@ void icarus::timing::PMTBeamSignalsExtractor::produce(art::Event &e)
   extractBeamSignalTime(e, fRWMlabel);
   extractBeamSignalTime(e, fEWlabel);
 
+  // decide the clock phase of the boards recording the signals
+  // using the consensus from all the crates, and correct the signal times;
+  // boards are identified by their physical digitizer label,
+  // so this is not affected by the cable swap below
+  if (fApplyPhaseFiltering)
+  {
+    classifyBoardPhases(fRWMlabel.instance());
+    classifyBoardPhases(fEWlabel.instance());
+  }
+
+  // fix the cable swap for part of Run 2 right here!!
+  // see SBN-doc-34631 for details
+  if (gateType == sbn::triggerSource::BNB && m_run > 9704 && m_run < 11443)
+    std::swap(fBeamSignals[fRWMlabel.instance()], fBeamSignals[fEWlabel.instance()]);
+
+  if (fDebugTree) fillDebugTree();
+
   // associating the proper RWM and EW time to each PMT channel
   // collections are vectors of 360 elements (one value for each channel)
   associateBeamSignalsToChannels(fRWMlabel);
   associateBeamSignalsToChannels(fEWlabel);
 
   // place data products in the stream
-  // fix the cable swap for part of Run 2 right here!!
-  // see SBN-doc-34631 for details
-  if (gateType == sbn::triggerSource::BNB && m_run > 9704 && m_run < 11443)
-    std::swap(fSignalCollection[fRWMlabel.instance()], fSignalCollection[fEWlabel.instance()]);
-
   e.put(std::move(fSignalCollection[fRWMlabel.instance()]), "RWM");
   e.put(std::move(fSignalCollection[fEWlabel.instance()]), "EW");
 }
@@ -370,125 +517,125 @@ void icarus::timing::PMTBeamSignalsExtractor::extractBeamSignalTime(art::Event &
 
   std::string const &l = label.instance();
   auto const &waveforms = e.getProduct<std::vector<raw::OpDetWaveform>>(label);
-  m_n_channels = waveforms.size();
+  int n_channels = waveforms.size();
 
-  if (m_n_channels < 1)
+  if (n_channels < 1)
     mf::LogError("PMTBeamSignalsExtractor") << "Not found raw::OpDetWaveform with label '" << label.encode() << "'";
-  else if (m_n_channels < 8)
-    mf::LogError("PMTBeamSignalsExtractor") << "Missing " << 8 - m_n_channels << " raw::OpDetWaveform with label '"
+  else if (n_channels < 8)
+    mf::LogError("PMTBeamSignalsExtractor") << "Missing " << 8 - n_channels << " raw::OpDetWaveform with label '"
                                             << label.encode() << "'";
 
-  m_wf.clear();
+  m_rwm_wf.clear();
+  m_ew_wf.clear();
 
   // get the start sample of the signals, one instance per PMT crate
-  // use threshold to skip spikes from electric crosstalk see SBN-doc-34928, slides 4-5.
-  // if no signal is found, set both times to sbn::timing::NoTime
-  // so that `isValid()` in PMTBeamSignal will complain if someone checks it
+  // threshold is used to skip spikes from electric crosstalk see SBN-doc-34928, slides 4-5.
+  // if no signal is found, set time to sbn::timing::NoTime
   for (auto const &wave : waveforms)
   {
 
     detinfo::timescales::electronics_time tstart = util::quantities::points::microsecond{wave.TimeStamp()};
 
+    unsigned int channel = wave.ChannelNumber();
+    double wfstart = tstart.value();
+    std::string crate = getCrate(channel);
+
     // if nothing is found, first sample is returned (0)
-    m_sample = getStartSample(wave.Waveform(), fADCThreshold);
+    double sample = fPulseStartExtractor.extractStart(wave.Waveform());
+    if (sample < 1){
+      sample = sbn::timing::NoSample;
+      mf::LogTrace("PMTBeamSignalsExtractor") << "No " << label.encode() << " signal found in channel " << channel
+                                              << " (crate " << crate << ")";
+    }
 
-    m_channel = wave.ChannelNumber();
-    m_wfstart = tstart.value();
-    m_utime_abs = (m_sample != sbn::timing::NoSample) ? tstart.value() + fPMTsamplingTick * m_sample : sbn::timing::NoTime;
-    m_time_abs = (m_sample != sbn::timing::NoSample) ? m_utime_abs + getTriggerCorrection(m_channel) : sbn::timing::NoTime;
-    m_time = (m_sample != sbn::timing::NoSample) ? m_time_abs - ftriggerTime : sbn::timing::NoTime;
+    double utime_abs = (sample != sbn::timing::NoSample) ? tstart.value() + fPMTsamplingTick * sample : sbn::timing::NoTime;
+    double itime_abs = (sample != sbn::timing::NoSample) ? utime_abs + getTriggerCorrection(channel) : sbn::timing::NoTime;
+    double itime = (sample != sbn::timing::NoSample) ? itime_abs - ftriggerTime : sbn::timing::NoTime;
 
-    std::string crate = getCrate(m_channel);
-    sbn::timing::PMTBeamSignal beamTime{m_channel, getDigitizerLabel(m_channel), crate, m_sample, m_time_abs, m_time};
+    // store signal information, final time might be updated later
+    SignalData beamTime{channel, getDigitizerLabel(channel), crate, wfstart, sample, utime_abs, itime_abs, itime_abs, itime,
+                        fSaveWaveforms ? wave.Waveform() : std::vector<short>{}};
     fBeamSignals[l].emplace(crate, std::move(beamTime));
+  }
+}
 
-    if (fDebugTrees)
+// -----------------------------------------------------------------------------
+
+void icarus::timing::PMTBeamSignalsExtractor::classifyBoardPhases(std::string const &l)
+{
+
+  auto &signals = fBeamSignals[l];
+
+  // collect the valid (non-missing) signal times from all crates
+  std::vector<double> valid;
+  for (auto const &[crate, signal] : signals)
+    if (signal.sample != sbn::timing::NoSample)
+      valid.push_back(signal.itime_abs);
+
+  // not enough signals for a consensus: phases are unknown, times unchanged
+  if (valid.size() < fMinValidCrates)
+  {
+    mf::LogTrace("PMTBeamSignalsExtractor") << "Only " << valid.size() << " valid " << l
+                                            << " signals: board phases not classified";
+    return;
+  }
+
+  // pass 1: reference from the lower median of all crates (both cryostats);
+  // the lower median is always one of the signals, and it stays in the
+  // unshifted group even if half of the crates are shifted by +1 tick
+  auto const mid = valid.begin() + (valid.size() - 1) / 2;
+  std::nth_element(valid.begin(), mid, valid.end());
+  double const ref = *mid;
+
+  std::vector<double> inPhase; // signals with k = 0, for the pass-2 reference
+  for (auto &[crate, signal] : signals)
+  {
+    if (signal.sample == sbn::timing::NoSample)
+      continue;
+
+    double const dt = signal.itime_abs - ref;
+    int const k = static_cast<int>(std::lround(dt / fPhaseTickPeriod));
+    double const remainder = dt - k * fPhaseTickPeriod;
+
+    if (std::abs(k) > kMaxPhaseTicks || std::fabs(remainder) >= fPhaseTolerance)
     {
-      if (fSaveWaveforms)
+      // not a whole number of ticks away: leave it as measured
+      mf::LogWarning("PMTBeamSignalsExtractor") << "Unknown phase for board " << signal.diglabel
+                                                << " (" << l << " signal " << dt * 1e3 << " ns from consensus)"
+                                                << " in event " << m_event;
+      signal.phase_k = kUnknownPhase;
+      continue;
+    }
+
+    // correct by exactly k ticks: the reference does not enter the corrected time
+    double const shift = k * fPhaseTickPeriod;
+    signal.phase_k = k;
+    signal.time_abs = signal.itime_abs - shift;
+    signal.time = signal.time_abs - ftriggerTime;
+    fBoardTimeShift[signal.diglabel] = shift;
+
+    if (k == 0)
+      inPhase.push_back(signal.itime_abs);
+  }
+
+  // pass 2: refined reference from the crates in phase (QA and substitution only);
+  // never empty, since the pass-1 reference is itself one of them
+  double const ref2 = inPhase.empty() ? ref : TMath::Median(inPhase.size(), inPhase.data());
+
+  for (auto &[crate, signal] : signals)
+  {
+    if (signal.sample == sbn::timing::NoSample)
+    {
+      // missing signal in this crate, while most other crates have it
+      if (fSubstituteMissing)
       {
-        m_wf = wave.Waveform();
-        m_nsize = m_wf.size();
+        signal.time_abs = ref2;
+        signal.time = ref2 - ftriggerTime;
       }
-      fOutTree[l]->Fill();
+      continue;
     }
+    signal.resid = signal.time_abs - ref2;
   }
-}
-
-// ---------------------------------------------------------------------------
-
-template <typename T>
-T icarus::timing::PMTBeamSignalsExtractor::Median(std::vector<T> data)
-{
-
-  std::nth_element(data.begin(), data.begin() + data.size() / 2, data.end());
-  return data[data.size() / 2];
-}
-
-// -----------------------------------------------------------------------------
-
-template <typename T>
-std::size_t icarus::timing::PMTBeamSignalsExtractor::getMinBin(
-    std::vector<T> const &vv, std::size_t startElement, std::size_t endElement)
-{
-
-  auto minel =
-      std::min_element(vv.begin() + startElement, vv.begin() + endElement);
-  std::size_t minsample = std::distance(vv.begin() + startElement, minel);
-
-  return minsample;
-}
-
-// -----------------------------------------------------------------------------
-
-template <typename T>
-std::size_t icarus::timing::PMTBeamSignalsExtractor::getMaxBin(
-    std::vector<T> const &vv, std::size_t startElement, std::size_t endElement)
-{
-
-  auto maxel =
-      std::max_element(vv.begin() + startElement, vv.begin() + endElement);
-
-  std::size_t maxsample = std::distance(vv.begin() + startElement, maxel);
-
-  return maxsample;
-}
-
-// -----------------------------------------------------------------------------
-
-template <typename T>
-std::size_t icarus::timing::PMTBeamSignalsExtractor::getStartSample(std::vector<T> const &vv, T thres)
-{
-
-  // We are thinking in inverted polarity
-  std::size_t minbin = getMinBin(vv, 0, vv.size());
-
-  // Search only a cropped region of the waveform backward from the min
-  std::size_t maxbin = (minbin - 20) ? (minbin - 20) : 0;
-
-  // Now we crawl betweem maxbin and minbin and we stop when:
-  // maxbin value - bin value > (maxbin value - minbin value )*0.2
-  std::size_t startbin = maxbin;
-  auto delta = vv[maxbin] - vv[minbin];
-
-  if (delta < thres)                 // just noise
-    return sbn::timing::NoSample; // return no sample
-
-  for (std::size_t bin = maxbin; bin < minbin; bin++)
-  {
-    auto val = vv[maxbin] - vv[bin];
-    if (val >= 0.2 * delta)
-    { // 20%
-      startbin = bin - 1;
-      break;
-    }
-  }
-
-  if (startbin < maxbin)
-  {
-    startbin = maxbin;
-  }
-
-  return startbin;
 }
 
 // -----------------------------------------------------------------------------
@@ -512,7 +659,7 @@ std::map<int, std::string> icarus::timing::PMTBeamSignalsExtractor::extractBoard
 
 // -----------------------------------------------------------------------------
 
-std::string icarus::timing::PMTBeamSignalsExtractor::getDigitizerLabel(int channel) const
+std::string icarus::timing::PMTBeamSignalsExtractor::getDigitizerLabel(unsigned int channel) const
 {
 
   // get the board name, convert to digitizer_label
@@ -531,7 +678,7 @@ std::string icarus::timing::PMTBeamSignalsExtractor::getDigitizerLabel(int chann
 
 // -----------------------------------------------------------------------------
 
-std::string icarus::timing::PMTBeamSignalsExtractor::getCrate(int channel) const
+std::string icarus::timing::PMTBeamSignalsExtractor::getCrate(unsigned int channel) const
 {
 
   std::string digitizer_label = getDigitizerLabel(channel);
@@ -540,7 +687,7 @@ std::string icarus::timing::PMTBeamSignalsExtractor::getCrate(int channel) const
 
 // -----------------------------------------------------------------------------
 
-double icarus::timing::PMTBeamSignalsExtractor::getTriggerCorrection(int channel) const
+double icarus::timing::PMTBeamSignalsExtractor::getTriggerCorrection(unsigned int channel) const
 {
 
   std::string digitizer_label = getDigitizerLabel(channel);
@@ -568,6 +715,18 @@ void icarus::timing::PMTBeamSignalsExtractor::associateBeamSignalsToChannels(art
   for (auto const &signal : fBeamSignals[l])
   {
 
+    // convert SignalData into sbn::timing::PMTBeamSignal
+    // (time is already corrected for the phase of the board recording it)
+    sbn::timing::PMTBeamSignal beamTime;
+    beamTime.specialChannel = signal.second.channel;
+    beamTime.digitizerLabel = signal.second.diglabel;
+    beamTime.crate = signal.first;
+    beamTime.sample = signal.second.sample;
+    beamTime.rawTime = signal.second.itime_abs;  // before phase filtering
+    beamTime.tickPhase = signal.second.phase_k;  // phase of the board recording the signal
+    beamTime.absTime = signal.second.time_abs;   // after phase filtering
+    beamTime.relTime = signal.second.time;
+
     // build the PMT digitizer labels that live in this crate
     // then convert it into fragment id
     std::array const letters{"-A", "-B", "-C"};
@@ -576,6 +735,12 @@ void icarus::timing::PMTBeamSignalsExtractor::associateBeamSignalsToChannels(art
 
       std::string digitizer_label = signal.first + letter;
       int fragID = fBoardEffFragmentID[digitizer_label];
+
+      // the phase is a property of the board reading the PMT channel,
+      // independently of the signal: same values in RWM and EW collections
+      sbn::timing::PMTBeamSignal boardTime = beamTime;
+      if (auto const it = fBoardTimeShift.find(digitizer_label); it != fBoardTimeShift.end())
+        boardTime.boardTimeShift = it->second;
 
       // use the fragment id to access the PMT channels
       // mapping works via fragment id (it's very annoying..)
@@ -586,11 +751,92 @@ void icarus::timing::PMTBeamSignalsExtractor::associateBeamSignalsToChannels(art
         std::size_t channel = pmtinfo.channelID;
         // collections are resized to fNPMTChannels
         // always room in the collection (channel -> vector index)
-        fSignalCollection[l]->at(channel) = signal.second;
+        fSignalCollection[l]->at(channel) = boardTime;
 
       } // for each channel
     } // for each board
   } // for each crate
 }
 
+// -----------------------------------------------------------------------------
+
+void icarus::timing::PMTBeamSignalsExtractor::fillDebugTree()
+{
+  
+  auto RWMSignals = fBeamSignals[fRWMlabel.instance()];
+  auto EWSignals = fBeamSignals[fEWlabel.instance()];
+
+  std::unordered_set<std::string> crates;
+  for (const auto& [crate, _] : RWMSignals ) crates.insert(crate);
+  for (const auto& [crate, _] : EWSignals ) crates.insert(crate);
+
+  m_n_crates = crates.size();
+  
+  for (const auto& crate : crates)
+  {
+    auto itRWM = RWMSignals.find(crate);
+    auto itEW = EWSignals.find(crate);
+    m_crate = crate;
+
+    if (itRWM != RWMSignals.end()) 
+    {
+      m_rwm_channel   = itRWM->second.channel;
+      m_rwm_wfstart   = itRWM->second.wfstart;
+      m_rwm_sample    = itRWM->second.sample;
+      m_rwm_utime_abs = itRWM->second.utime_abs; //uncorrected
+      m_rwm_itime_abs = itRWM->second.itime_abs; //raw (before phase correction)
+      m_rwm_time_abs  = itRWM->second.time_abs;  //phase-corrected
+      m_rwm_time      = itRWM->second.time;
+      m_rwm_phase_k   = itRWM->second.phase_k;
+      m_rwm_resid     = itRWM->second.resid;
+      if (fSaveWaveforms)
+      {
+        m_rwm_nsize = itRWM->second.wf.size();
+        m_rwm_wf    = itRWM->second.wf;
+      }
+    } else {
+      m_rwm_channel = 0;
+      m_rwm_wfstart   = sbn::timing::NoTime;
+      m_rwm_sample    = sbn::timing::NoTime;
+      m_rwm_utime_abs = sbn::timing::NoTime; 
+      m_rwm_itime_abs = sbn::timing::NoTime; 
+      m_rwm_time_abs  = sbn::timing::NoTime;
+      m_rwm_time      = sbn::timing::NoTime;
+      m_rwm_phase_k   = kUnknownPhase;
+      m_rwm_resid     = sbn::timing::NoTime;
+    }
+
+    if (itEW != EWSignals.end()) 
+    {
+      m_ew_channel   = itEW->second.channel;
+      m_ew_wfstart   = itEW->second.wfstart;
+      m_ew_sample    = itEW->second.sample;
+      m_ew_utime_abs = itEW->second.utime_abs; //uncorrected
+      m_ew_itime_abs = itEW->second.itime_abs; //raw (before phase correction)
+      m_ew_time_abs  = itEW->second.time_abs;  //phase-corrected
+      m_ew_time      = itEW->second.time;
+      m_ew_phase_k   = itEW->second.phase_k;
+      m_ew_resid     = itEW->second.resid;
+      if (fSaveWaveforms)
+      {
+        m_ew_nsize = itEW->second.wf.size();
+        m_ew_wf    = itEW->second.wf;
+      }
+    } else {
+      m_ew_channel = 0;
+      m_ew_wfstart   = sbn::timing::NoTime;
+      m_ew_sample    = sbn::timing::NoTime;
+      m_ew_utime_abs = sbn::timing::NoTime; 
+      m_ew_itime_abs = sbn::timing::NoTime; 
+      m_ew_time_abs  = sbn::timing::NoTime;
+      m_ew_time      = sbn::timing::NoTime;
+      m_ew_phase_k   = kUnknownPhase;
+      m_ew_resid     = sbn::timing::NoTime;
+    }
+    
+    fOutTree->Fill();
+  }
+}
+
 DEFINE_ART_MODULE(icarus::timing::PMTBeamSignalsExtractor)
+

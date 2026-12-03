@@ -11,6 +11,8 @@
 #include "services_common_icarus.fcl"
 #include "channelmapping_icarus.fcl"
 #include "timing_icarus.fcl"
+#include "pmt_calibration_icarus.fcl"
+#include "pmt_channel_status_icarus.fcl"
 
 #include "decoderdefs_icarus.fcl"
 #include "icarus_ophitfinder.fcl"
@@ -33,6 +35,8 @@ services:
   DetectorClocksService:       @local::icarus_detectorclocks
   IICARUSChannelMap:           @local::icarus_channelmappinggservice
   IPMTTimingCorrectionService: @local::icarus_pmttimingservice
+  IPhotonCalibratorService:    @local::icarus_photon_calibration
+  IPMTChannelStatusService:    @local::icarus_pmt_channel_status
   TFileService: { fileName: "supplemental-%ifb-%p.root" }
 }
 
@@ -62,7 +66,7 @@ physics:
       beamana:       @local::ICARUSBeamStructureAna
     }
 
-    my_producers: [ triggerconfig, pmtconfig, daqTrigger, daqPMT, daqCRT, ophituncorrected, ophit, beamTiming, opflashCryoE, opflashCryoW, crthit, crtpmt ]
+    my_producers: [ triggerconfig, pmtconfig, daqTrigger, daqPMT, daqCRT, beamTiming, ophituncorrected, ophit, opflashCryoE, opflashCryoW, crthit, crtpmt ]
     my_analyzers: [ beamana ]
 
     trigger_paths: [ my_producers ]
@@ -78,5 +82,5 @@ physics.producers.daqPMT.PMTconfigTag: pmtconfig # required
 physics.producers.daqPMT.TriggerTag:   daqTrigger # required
 physics.producers.ophit.InputLabels:  [ "ophituncorrected" ]
 
-physics.producers.beamTiming.DebugTrees: true
+physics.producers.beamTiming.DebugTree: true
 physics.analyzers.beamana.RWMLabel: "beamTiming:RWM"

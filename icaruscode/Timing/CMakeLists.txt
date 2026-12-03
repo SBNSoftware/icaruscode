@@ -1,3 +1,5 @@
+add_subdirectory(Tools)
+
 cet_enable_asserts()
 
 set(MODULE_LIBRARIES
@@ -9,6 +11,7 @@ set(MODULE_LIBRARIES
         art_root_io::tfile_support
         lardataobj::RawData
         ROOT::Tree
+        icaruscode::Timing_Tools
 )
 set(LIB_LIBRARIES
         art::Framework_Services_Registry
@@ -19,6 +22,7 @@ set(LIB_LIBRARIES
         sbnobj::Common_PMT_Data
         larevt::CalibrationDBI_IOVData
         larevt::CalibrationDBI_Providers
+        icaruscode::Timing_Tools
 )
 set(SERVICE_LIBRARIES
         icaruscode::Timing

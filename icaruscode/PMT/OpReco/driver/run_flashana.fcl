@@ -51,7 +51,7 @@ physics:
       flashana:     @local::ICARUSFlashAssAna
     }
 
-    my_producers: [ triggerconfig, pmtconfig, daqTrigger, daqPMT, pmtbaselines, ophituncorrected, ophit, beamTiming, opflashCryoE, opflashCryoW ]
+    my_producers: [ triggerconfig, pmtconfig, daqTrigger, daqPMT, pmtbaselines, beamTiming, ophituncorrected, ophit, opflashCryoE, opflashCryoW ]
     my_analyzers: [ flashana ]
     
     trigger_paths: [ my_producers ]
@@ -67,7 +67,7 @@ physics.producers.daqPMT.PMTconfigTag: pmtconfig # required
 physics.producers.daqPMT.TriggerTag:   daqTrigger # required
 
 physics.producers.ophit.InputLabels:  [ "ophituncorrected" ]
-physics.producers.beamTiming.DebugTrees: false
+physics.producers.beamTiming.DebugTree: false
 
 physics.analyzers.flashana.DumpWaveformsInfo: true
 physics.analyzers.flashana.SaveRawWaveforms: false
