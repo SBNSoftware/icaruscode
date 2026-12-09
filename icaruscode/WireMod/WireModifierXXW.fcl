@@ -32,7 +32,7 @@ WireMod:
 {
   module_type: "WireModifierXXW"
   RatioFileName_YZ: "NOFILE"
-  RatioFileName_XXW: "allRatio_Coarse_XW.root"
+  RatioFileName_XXW: "WireModRatios/ThetaXWX_Ratio_Run2_DataMC.root"
   LocalRatios: false
   EDepLabel: "filtersed"
   EDepShiftedLabel: "shiftedpriorSCE"

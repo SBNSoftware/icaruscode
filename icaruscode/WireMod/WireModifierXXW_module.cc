@@ -6,6 +6,7 @@
 
 // ROOT includes
 #include "TF1.h"
+#include "TFile.h"
 #include "TGraph.h"
 #include "TH1D.h"
 #include "TH2F.h"
@@ -19,6 +20,7 @@
 #include "art_root_io/TFileService.h"
 #include "messagefacility/MessageLogger/MessageLogger.h"
 #include "cetlib_except/exception.h"
+#include "cetlib/search_path.h"
 
 // larsoft includes
 #include "larcore/Geometry/Geometry.h"
@@ -263,39 +265,29 @@ namespace wiremod
         fGraph_sigma_XXW.push_back(temp);
       }
     } else {
-      std::string dir_path;
+      // ratio files are shipped with icarus_data (WireModRatios/) and found via FW_SEARCH_PATH;
+      // with LocalRatios: true the file is read from the current directory instead
+      std::string ratioPath;
       if (not fLocalRatios)
       {
-        char* icaruscode_dir = std::getenv("ICARUSCODE_DIR");
-        if (not icaruscode_dir)
+        cet::search_path searchPath("FW_SEARCH_PATH");
+        if (not searchPath.find_file(fRatioFileName_XXW, ratioPath))
         {
           throw cet::exception("WireModifierXXW")
-            << "WireModifierXXW::reconfigure - ICARUSCODE_DIR environment variable must be set!";
+            << "WireModifierXXW::reconfigure - Ratio file " << fRatioFileName_XXW
+            << " not found in FW_SEARCH_PATH (is icarus_data set up?)";
         }
-        dir_path = std::string(icaruscode_dir) + "/root/WireMod";
       } else
       {
-        dir_path = ".";
+        ratioPath = "./" + fRatioFileName_XXW;
       }
       mf::LogDebug("WireModifierXXW")
-        << "WireModifierXXW::reconfigure - Get file " << fRatioFileName_XXW
-        << " from directory " << dir_path;
-      TFile* ratioFile = new TFile((dir_path + "/" + fRatioFileName_XXW).c_str(), "READ"); // read only
-      if (not ratioFile)
+        << "WireModifierXXW::reconfigure - Get ratio file " << ratioPath;
+      TFile* ratioFile = TFile::Open(ratioPath.c_str(), "READ"); // read only
+      if (not ratioFile or ratioFile->IsZombie())
       {
         throw cet::exception("WireModifierXXW")
-          << "WireModifierXXW::reconfigure - Could not open ratio file";
-      }
-      // the file exists! pull the ratios
-      if (not ratioFile)
-      {
-        throw cet::exception("WireModifierXXW")
-          << "WireModifierXXW::reconfigure - WireMod Ratio File Must Exist!";
-      }
-      if (ratioFile->IsZombie())
-      {
-        throw cet::exception("WireModifierXXW")
-          << "WireModifierXXW::reconfigure - WireMod Ratio File Must Not be a Zombie!";
+          << "WireModifierXXW::reconfigure - Could not open ratio file " << ratioPath;
       }
       mf::LogVerbatim("WireModifierXXW")
         << "WireModifierXXW::reconfigure - Getting XXW Scales...";
@@ -368,39 +360,29 @@ namespace wiremod
       mf::LogVerbatim("WireModifierXXW")
         << "WireModifierXXW::reconfigure - No ratio file given. No scaling is applied...";
     } else {
-      std::string dir_path;
+      // ratio files are shipped with icarus_data (WireModRatios/) and found via FW_SEARCH_PATH;
+      // with LocalRatios: true the file is read from the current directory instead
+      std::string ratioPath;
       if (not fLocalRatios)
       {
-        char* icaruscode_dir = std::getenv("ICARUSCODE_DIR");
-        if (not icaruscode_dir)
+        cet::search_path searchPath("FW_SEARCH_PATH");
+        if (not searchPath.find_file(fRatioFileName_YZ, ratioPath))
         {
           throw cet::exception("WireModifierXXW")
-            << "WireModifierXXW::reconfigure - ICARUSCODE_DIR environment variable must be set!";
+            << "WireModifierXXW::reconfigure - Ratio file " << fRatioFileName_YZ
+            << " not found in FW_SEARCH_PATH (is icarus_data set up?)";
         }
-        dir_path = std::string(icaruscode_dir) + "/root/WireMod";
       } else
       {
-        dir_path = ".";
+        ratioPath = "./" + fRatioFileName_YZ;
       }
       mf::LogDebug("WireModifierXXW")
-        << "WireModifierXXW::reconfigure - Get file " << fRatioFileName_YZ
-        << " from directory " << dir_path;
-      TFile* ratioFile = new TFile((dir_path + "/" + fRatioFileName_YZ).c_str(), "READ"); // read only
-      if (not ratioFile)
+        << "WireModifierXXW::reconfigure - Get ratio file " << ratioPath;
+      TFile* ratioFile = TFile::Open(ratioPath.c_str(), "READ"); // read only
+      if (not ratioFile or ratioFile->IsZombie())
       {
         throw cet::exception("WireModifierXXW")
-          << "WireModifierXXW::reconfigure - Could not open ratio file";
-      }
-      // the file exists! pull the ratios
-      if (not ratioFile)
-      {
-        throw cet::exception("WireModifierXXW")
-          << "WireModifierXXW::reconfigure - WireMod Ratio File Must Exist!";
-      }
-      if (ratioFile->IsZombie())
-      {
-        throw cet::exception("WireModifierXXW")
-          << "WireModifierXXW::reconfigure - WireMod Ratio File Must Not be a Zombie!";
+          << "WireModifierXXW::reconfigure - Could not open ratio file " << ratioPath;
       }
       mf::LogVerbatim("WireModifierXXW")
         << "WireModifierXXW::reconfigure - Getting XXW Scales...";

@@ -1,7 +1,7 @@
 # EmptyEvent job: runs WireModScaleDebug once in beginJob(), no input file needed.
 # Run from the directory containing Run4_Coarse_XW.root (LocalRatios convention).
 
-#include "stage1_icarus_wiremod_pops_hitdiag.fcl"
+#include "stage1_icarus_wiremod_develop_hitdiag.fcl"
 
 source: {
   module_type: EmptyEvent

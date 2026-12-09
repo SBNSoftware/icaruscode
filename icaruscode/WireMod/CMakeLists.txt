@@ -238,6 +238,7 @@ simple_plugin(WireModifierXXW "module"
               lardata::DetectorInfoServices_DetectorClocksServiceStandard_service
               sbnobj::ICARUS_TPC
               sbncode::WireMod_Utility
+              cetlib::cetlib
               BASENAME_ONLY
 )
 
@@ -308,5 +309,3 @@ simple_plugin(WireModScaleDebug "module"
 install_headers()
 install_fhicl()
 install_source()
-FILE(GLOB ratios *.root )
-install(FILES ${ratios} DESTINATION root/WireMod)

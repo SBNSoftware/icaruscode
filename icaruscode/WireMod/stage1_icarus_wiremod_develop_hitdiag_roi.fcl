@@ -55,7 +55,7 @@ physics.producers.WireModTPCEW.UseGraph2DInterpolation: false
 physics.producers.WireModTPCWE.UseGraph2DInterpolation: false
 physics.producers.WireModTPCWW.UseGraph2DInterpolation: false
 
-# allRatio_Coarse_XW.root has (X, theta) axes, not (Y, Z): disable YZ correction
+# WireModRatios/ThetaXWX_Ratio_Run2_DataMC.root has (X, theta) axes, not (Y, Z): disable YZ correction
 physics.producers.WireModTPCEE.RatioFileName_YZ: "NOFILE"
 physics.producers.WireModTPCEW.RatioFileName_YZ: "NOFILE"
 physics.producers.WireModTPCWE.RatioFileName_YZ: "NOFILE"
