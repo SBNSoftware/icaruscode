@@ -22,7 +22,7 @@ standard_crthitrecoalg:
 
 standard_crthitproducer:
 {
-    module_type:          "icaruscode/CRT/CRTSimHitProducer"
+    module_type:          CRTSimHitProducer
     CrtModuleLabel:       "daqCRT"
     TriggerLabel:         "daqTrigger"
     HitAlg:               @local::standard_crthitrecoalg

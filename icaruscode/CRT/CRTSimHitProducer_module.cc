@@ -173,7 +173,7 @@ namespace crt {
 
       for(auto const& data_i : crtHitPair.second){
 
-        Hitassn->addSingle(hitPtr, crtList[data_i]);
+        Hitassn->addSingle(hitPtr, crtData[data_i]);
       }
     }
       
