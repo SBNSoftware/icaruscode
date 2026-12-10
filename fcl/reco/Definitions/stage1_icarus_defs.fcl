@@ -18,7 +18,6 @@
 #include "crttrackproducer_icarus.fcl"
 #include "crtbacktracker_icarus.fcl"
 #include "crtt0tagging.fcl"
-#include "crtt0producer_icarus.fcl"
 ## The below can be found from the softlink to Supera in sbncode
 #include "supera_modules.fcl"
 #include "crtpmtmatching_parameters.fcl"
@@ -33,6 +32,10 @@ BEGIN_PROLOG
 icarus_stage1_producers:
 {
   ### TPC hit-finder producers
+  gaushit1dTPCWW:                 @local::gausshit_sbn
+  gaushit1dTPCWE:                 @local::gausshit_sbn
+  gaushit1dTPCEW:                 @local::gausshit_sbn
+  gaushit1dTPCEE:                 @local::gausshit_sbn
 
   gaushit2dTPCWW:                 @local::gausshit_sbn
   gaushit2dTPCWE:                 @local::gausshit_sbn
@@ -80,7 +83,7 @@ icarus_stage1_producers:
 
  ## crt producer
   crttrack:          @local::standard_crttrackproducer
-  CRTT0Tagging:         @local::standard_crtt0tagging
+  CRTT0Tagging:         @local::icarus_crtt0tagging_data
 
   tpcpmtbarycentermatchCryoE: @local::data_tpcpmtbarycentermatchproducer_east
   tpcpmtbarycentermatchCryoW: @local::data_tpcpmtbarycentermatchproducer_west
