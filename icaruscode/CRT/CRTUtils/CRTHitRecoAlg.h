@@ -126,6 +126,29 @@ class icarus::crt::CRTHitRecoAlg {
 
   const icarusDB::IICARUSChannelMap* fChannelMap = nullptr;
 
+  /// Residual Top CRT time calibration (data only), applied on top of the
+  /// sector mask `TopCRT_TimingCorr`: time walk as a function of the
+  /// smallest PE among the four fibres of the two hit strips, residual
+  /// per-FEB offset and (optionally) per-channel offset of the weakest fibre.
+  /// Configured by the `TopCRTTimeCalibration` table; disabled by default.
+  struct TopCRTTimeCalib {
+    bool enabled = false;
+    std::vector<double> walkLnQminEdges; ///< bin edges in ln(q_min / PE)
+    std::vector<double> walkCorr;        ///< walk correction per bin [ns]
+    std::map<int, double> febOffset;     ///< mac5 -> offset [ns]
+    std::map<int, double> chanOffset;    ///< mac5 * 32 + channel -> offset [ns]
+    double globalShift = 0.;             ///< subtracted to keep the absolute scale [ns]
+  } fTopTimeCalib;
+
+  /// Reads the `TopCRTTimeCalibration` table (if present).
+  void ConfigureTopTimeCalib(fhicl::ParameterSet const& pset);
+
+  /// Correction [ns] to be added to the Top CRT hit time (0 if disabled or
+  /// simulation); `pe` holds the calibrated PE of the 32 channels of the FEB,
+  /// `maxx` / `maxz` are the hit strips of the two layers.
+  double TopTimeCalibCorrection(int mac, float const pe[32], int maxx,
+                                int maxz) const;
+
   // Given top CRTData product, produce CRTHit
   CRTHit MakeTopHit(art::Ptr<CRTData> data, ULong64_t GlobalTrigger[]);
   // Given bottom CRTData product, produce CRTHit
