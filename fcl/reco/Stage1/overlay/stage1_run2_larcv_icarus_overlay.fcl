@@ -1,3 +1,7 @@
 #include "stage1_run2_larcv_icarus_MC.fcl"
 
 #include "enable_overlay_stage1.fcl"
+
+# For Supera chains we are using the NOT tuned version of the hit finder (@mattiasotgia's)
+physics.producers.cluster3DCryoW.Hit3DBuilderAlg.HitFinderTagVec: ["gaushitPT2dTPCWW", "gaushitPT2dTPCWE"]
+physics.producers.cluster3DCryoE.Hit3DBuilderAlg.HitFinderTagVec: ["gaushitPT2dTPCEW", "gaushitPT2dTPCEE"]

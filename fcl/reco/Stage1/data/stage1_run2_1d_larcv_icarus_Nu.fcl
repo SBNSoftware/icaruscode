@@ -4,3 +4,7 @@
 
 physics.outana:    [  @sequence::icarus_analysis_modules, @sequence::icarus_analysis_superaNu ]
 physics.end_paths: [ outana, stream1 ]
+
+# For Supera chains we are using the NOT tuned version of the hit finder (@mattiasotgia's)
+physics.producers.cluster3DCryoW.Hit3DBuilderAlg.HitFinderTagVec: ["gaushitPT2dTPCWW", "gaushitPT2dTPCWE"]
+physics.producers.cluster3DCryoE.Hit3DBuilderAlg.HitFinderTagVec: ["gaushitPT2dTPCEW", "gaushitPT2dTPCEE"]
