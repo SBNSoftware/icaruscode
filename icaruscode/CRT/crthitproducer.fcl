@@ -1,3 +1,5 @@
+#include "topcrt_timecalibration_icarus.fcl"
+
 BEGIN_PROLOG
 
 standard_crthitrecoalg:
@@ -17,6 +19,10 @@ standard_crthitrecoalg:
     Data:                 true   # for data
     GlobalT0Offset:       0      # offset to be applied for MC only, 0 for data.
     CSVFile:              "data.csv" # dump time difference between both end readouts.
+    # residual Top CRT time calibration (walk vs weakest fibre PE, per-FEB offsets), data only;
+    # disabled by default. To enable the Run3 tables:
+    #   physics.producers.crthit.HitAlg.TopCRTTimeCalibration: @local::icarus_topcrt_timecalibration_run3
+    TopCRTTimeCalibration: { Enable: false }
 
 }
 
