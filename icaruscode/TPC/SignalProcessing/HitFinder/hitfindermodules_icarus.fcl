@@ -103,7 +103,7 @@ gaus_hitfinder_icarus.HitFinderToolVec.CandidateHitsPlane2.Plane:               
 gaus_hitfinder_icarus.HitFinderToolVec.CandidateHitsPlane2.RoiThreshold:           6.16
 gaus_hitfinder_icarus.HitFinderToolVec.CandidateHitsPlane2.NextADCThreshold:       -0.23
 
-# oooOOOooooOOOooooOOOooooOOOooo Provide the "old stadard" for 1D signal processing here...
+# oooOOOooooOOOooooOOOooooOOOooo Provide the "old standard" for 1D signal processing here...
 
 gaus_hitfinder_icarus_1d: @local::gausshit_sbn
 gaus_hitfinder_icarus_1d.CalDataModuleLabel:          "decon1droi"
