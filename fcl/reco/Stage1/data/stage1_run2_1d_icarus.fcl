@@ -13,16 +13,12 @@ physics.reco: [ @sequence::icarus_filter1D_cluster3D,
 physics.producers.cluster3DCryoW.Hit3DBuilderAlg.HitFinderTagVec: ["gaushit1dTPCWW", "gaushit1dTPCWE"]
 physics.producers.cluster3DCryoE.Hit3DBuilderAlg.HitFinderTagVec: ["gaushit1dTPCEW", "gaushit1dTPCEE"]
 
-# Also 1D hits for pandoraCluster3D*
-physics.producers.pandoraCluster3DCryoW.Hit3DBuilderAlg.HitFinderTagVec: ["gaushit1dTPCWW", "gaushit1dTPCWE"]
-physics.producers.pandoraCluster3DCryoE.Hit3DBuilderAlg.HitFinderTagVec: ["gaushit1dTPCEW", "gaushit1dTPCEE"]
-
 # Pandora w/ 1D signal processing is using cluster3D* modules 
-#   (using updatold, not updated, cluster3D instance) 
-physics.producers.pandoraGausCryoE.HitFinderModuleLabel:   "pandoraCluster3DCryoE"
-physics.producers.pandoraGausCryoW.HitFinderModuleLabel:   "pandoraCluster3DCryoW"
+#   (using old, not updated, cluster3D instance) 
+physics.producers.pandoraGausCryoE.HitFinderModuleLabel:   "cluster3DCryoE"
+physics.producers.pandoraGausCryoW.HitFinderModuleLabel:   "cluster3DCryoW"
 
-physics.producers.CRTT0Tagging.HitLabel:    ["pandoraCluster3DCryoE", "pandoraCluster3DCryoW"]
+physics.producers.CRTT0Tagging.HitLabel:    ["cluster3DCryoE", "cluster3DCryoW"]
 
-physics.analyzers.caloskimE.HITproducer: "pandoraCluster3DCryoE"
-physics.analyzers.caloskimW.HITproducer: "pandoraCluster3DCryoW"
+physics.analyzers.caloskimE.HITproducer: "cluster3DCryoE"
+physics.analyzers.caloskimW.HITproducer: "cluster3DCryoW"
