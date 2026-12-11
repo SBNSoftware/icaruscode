@@ -23,6 +23,7 @@
 
 #include "delaunator-header-only.hpp"
 #include <vector>
+#include <limits>
 
 #include "lardataobj/RecoBase/Hit.h"
 
@@ -188,6 +189,7 @@ void ICARUSNuGraphInference::produce(art::Event& event) {
     // Delauney graph construction.
     auto start_preprocess1 = std::chrono::high_resolution_clock::now();
     vector<vector<Edge>> edge2d(planes.size(), vector<Edge>());
+    vector<bool> dupHit(planes.size(), false); // plane with 1 hit: the hit is duplicated for the model
     for (size_t p = 0; p < planes.size(); p++) {
       vector<double> coords;
       for (size_t i = 0; i < hit_plane->size(); ++i) {
@@ -205,8 +207,17 @@ void ICARUSNuGraphInference::produce(art::Event& event) {
         }
       }
       if (debug) std::cout << "Plane " << p << " has N hits=" << coords.size() / 2 << std::endl;
-      if (coords.size() / 2 < 3) { continue; }
-      delaunator::Delaunator d(coords);
+      // The model needs >= 2 hits per plane (topk(dist, 2)): duplicate a single hit.
+      if (coords.size() / 2 == 1) {
+        coords.push_back(coords[0]);
+        coords.push_back(coords[1]);
+        dupHit[p] = true;
+      }
+      struct { std::vector<std::size_t> triangles; } d;
+      if (coords.size() / 2 >= 3) {
+        try { d.triangles = delaunator::Delaunator(coords).triangles; }
+        catch (std::exception const&) {} // all hits collinear: no triangulation
+      }
       if (debug) std::cout << "Found N triangles=" << d.triangles.size() / 3 << std::endl;
       for (std::size_t i = 0; i < d.triangles.size(); i += 3) {
         // Create edges in both directions.
@@ -232,6 +243,24 @@ void ICARUSNuGraphInference::produce(art::Event& event) {
         e.n2 = d.triangles.at(i+1);
         edge2d[p].push_back(e);
         //
+      }
+
+      // Every hit needs an edge: the model takes the node degree from torch.unique counts of
+      // the edge sources, so an unconnected hit breaks torch.cat. Covers 1-2 hits, collinear
+      // hits and duplicate hits (dropped by Delaunator): link each to its nearest hit.
+      const size_t nh = coords.size() / 2;
+      vector<bool> hasEdge(nh, false);
+      for (auto const& e : edge2d[p]) hasEdge[e.n1] = true;
+      for (size_t i = 0; i < nh; ++i) {
+        if (hasEdge[i]) continue;
+        size_t best = i;
+        double bestD2 = std::numeric_limits<double>::max();
+        for (size_t j = 0; j < nh; ++j) {
+          const double d0 = coords[2*i] - coords[2*j], d1 = coords[2*i+1] - coords[2*j+1];
+          if (j != i && d0*d0 + d1*d1 < bestD2) { bestD2 = d0*d0 + d1*d1; best = j; }
+        }
+        edge2d[p].push_back(Edge{i, best});
+        edge2d[p].push_back(Edge{best, i});
       }
 
       // Sort and cleanup duplicate edges.
@@ -314,8 +343,9 @@ void ICARUSNuGraphInference::produce(art::Event& event) {
         ix[n / 4][2] = nodeft[n + 2];
         ix[n / 4][3] = nodeft[n + 3];
       }
+      if (dupHit[p]) ix = ix.repeat({2, 1});
       x.insert(planes[p], ix);
-      torch::Tensor ib = torch::zeros({dim}, torch::dtype(torch::kInt64));
+      torch::Tensor ib = torch::zeros({ix.size(0)}, torch::dtype(torch::kInt64));
       batch.insert(planes[p], ib);
     }
 
@@ -419,6 +449,9 @@ void ICARUSNuGraphInference::produce(art::Event& event) {
       else if (elem1.value().isGenericDict()) {
         for (const auto& elem2 : elem1.value().toGenericDict()) {
           torch::Tensor tensor = elem2.value().toTensor();
+          // Drop the output row of a duplicated single hit.
+          auto ip = std::find(planes.begin(), planes.end(), elem2.key().to<std::string>()) - planes.begin();
+          if (ip < long(planes.size()) && dupHit[ip]) tensor = tensor.narrow(0, 0, 1);
           std::vector<float> vec(tensor.data_ptr<float>(), tensor.data_ptr<float>() + tensor.numel());
           std::string key = elem1.key().to<std::string>() + "_" + elem2.key().to<std::string>();
           auto it = std::find_if(infer_output.begin(), infer_output.end(), [key](const NuGraphOutput& output){return output.output_name == key;});
