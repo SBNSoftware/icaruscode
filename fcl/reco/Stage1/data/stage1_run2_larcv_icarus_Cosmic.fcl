@@ -2,15 +2,9 @@
 
 #include "stage1_run2_icarus_MC.fcl"
 
-physics.reco: [ @sequence::icarus_filter2D_cluster3D,
-                @sequence::icarus_pandora_Gauss,
-                @sequence::icarus_reco_fm,
-                @sequence::icarus_tpcpmtbarycentermatch,
-                @sequence::icarus_crttrack,
-                @sequence::icarus_crtt0tagging,
-                caloskimCalorimetryCryoE, caloskimCalorimetryCryoW]
+physics.reco: [ @sequence::icarus_filter2D_cluster3D ]
 
-physics.outana:    [  @sequence::icarus_analysis_modules, @sequence::icarus_analysis_superaCosmic ]
+physics.outana:    [ @sequence::icarus_analysis_superaCosmic ]
 physics.end_paths: [ outana, stream1 ]
 
 

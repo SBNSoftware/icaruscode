@@ -3,18 +3,14 @@
 #include "stage1_run2_1d_icarus_MC.fcl"
 
 physics.reco: [
-                @sequence::icarus_reco_Gauss1D_CryoE ,
-                @sequence::icarus_reco_Gauss1D_CryoW ,
-                @sequence::icarus_reco_fm,
-                @sequence::icarus_tpcpmtbarycentermatch,
-                @sequence::icarus_crttrack,
-                @sequence::icarus_crtt0tagging,
-                caloskimCalorimetryCryoE, caloskimCalorimetryCryoW,
-                mcassociationsGausCryoE,  mcassociationsGausCryoW,
+                @sequence::icarus_reco_Gauss1D_CryoE,
+                @sequence::icarus_reco_Gauss1D_CryoW,
+                mcassociationsGausCryoE,  
+                mcassociationsGausCryoW,
                 mcreco
               ]
 
-physics.outana:    [ @sequence::icarus_analysis_modules, @sequence::icarus_analysis_superaMC]
+physics.outana:    [ @sequence::icarus_analysis_superaMC ]
 physics.end_paths: [ outana, stream1 ]
 
 # For Supera chains we are using the NOT tuned version of the hit finder (@mattiasotgia's)
