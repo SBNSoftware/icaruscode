@@ -2,6 +2,12 @@
 
 #include "stage1_run2_1d_icarus.fcl"
 
-physics.outana:    [ @sequence::icarus_analysis_larcv_modules ]
+physics.reco: [ @sequence::icarus_filter1D_cluster3D ]
+
+physics.outana:    [ @sequence::icarus_analysis_supera ]
 physics.end_paths: [ outana, stream1 ]
 
+
+# For Supera chains we are using the NOT tuned version of the hit finder (@mattiasotgia's)
+physics.producers.cluster3DCryoW.Hit3DBuilderAlg.HitFinderTagVec: ["gaushit1dTPCWW", "gaushit1dTPCWE"]
+physics.producers.cluster3DCryoE.Hit3DBuilderAlg.HitFinderTagVec: ["gaushit1dTPCEW", "gaushit1dTPCEE"]
