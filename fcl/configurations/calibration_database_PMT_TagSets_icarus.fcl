@@ -84,8 +84,6 @@ PMT_CalibrationTags_Run3_Feb2025: {
 # Notes: 
 #   - New cosmics corrections for Run 4 (run>=12837)
 #   - Since Dec 2026 this set also holds the gain (SPE area) and channel status tags,
-#     until then hardcoded in pmt_calibration_icarus.fcl and pmt_channel_status_icarus.fcl
-#     (same values: no change in behaviour)
 PMT_CalibrationTags_Oct2025: {
   pmt_cables_delays_data:    "v2r5"  # tables for run>=0 (null)
                                      # Run 1: run>=8046
@@ -102,9 +100,9 @@ PMT_CalibrationTags_Oct2025: {
                                      # Run 2: run>=9301, run>=9628, run>=9773
                                      # Run 3: run>=11590
                                      # Run 4: run>=12837
-  pmt_speareas_data:         "v1r2"  # SPE areas (gains), read by ICARUSPhotonCalibratorServiceFromDB
-  pmt_voltage_data:          "v1r3"  # HV and channel status (0 off, 1 on, 2 bad),
-                                     # read by PMTChannelStatusService
+  pmt_speareas_data:         "v1r2"  # Run1, Run2, Run3, Run4
+  pmt_voltage_data:          "v1r3"  # Run1, Run2, Run3, Run4
+                                    
 }
 
 END_PROLOG
