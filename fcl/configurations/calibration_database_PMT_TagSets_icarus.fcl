@@ -105,4 +105,26 @@ PMT_CalibrationTags_Oct2025: {
                                     
 }
 
+# These are the tags for the corrected PMT channel map ChannelMapICARUS_20261216.db (Dec 2026):
+# They hold the same tables as PMT_CalibrationTags_Oct2025, relabelled to the new mapping
+PMT_CalibrationTags_Dec2026: {
+  pmt_cables_delays_data:    "v3r0"  # v2r5 relabelled: tables for run>=0 (null)
+                                     # Run 1: run>=8046
+                                     # Run 2: run>=9301, run>=9628, run>=9773
+                                     # Run 3: run>=10369, run>=10441, run>=10865
+                                     # Run 4: run>=12040, run>=12455, run>=12777
+  pmt_laser_timing_data:     "v3r0"  # v2r3 relabelled: tables for run>=0 (null)
+                                     # Run 1: run>=8046
+                                     # Run 2: run>=9301, run>=9628, run>=9773
+                                     # Run 3: run>=10908, run>=11590
+                                     # Run 4: run>=12058, run>=12837
+  pmt_cosmics_timing_data:   "v3r0"  # refitted with the new mapping: tables for run>=0 (null)
+                                     # Run 1: run>=8046
+                                     # Run 2: run>=9301, run>=9628, run>=9773
+                                     # Run 3: run>=11590
+                                     # Run 4: run>=12837
+  pmt_speareas_data:         "v2r0"  # v1r2 relabelled: Run1, Run2, Run3, Run4
+  pmt_voltage_data:          "v2r0"  # v1r3 relabelled: Run1, Run2, Run3, Run4
+}
+
 END_PROLOG
