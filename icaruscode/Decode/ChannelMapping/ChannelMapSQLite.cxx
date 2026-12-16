@@ -170,6 +170,13 @@ const icarusDB::ChannelMapSQLite::TableNameSets{
   TableNames_t{
       "readout_boards"            // TPCfragmentMap
     , "daq_channels"              // TPCreadoutBoardMap
+    , "pmt_placements_15Dec2022"  // PMTfragmentMap
+    , "feb_channels"              // CRTsideMap
+    , "crtfeb"                    // CRTtopMap
+  },
+  TableNames_t{
+      "readout_boards"            // TPCfragmentMap
+    , "daq_channels"              // TPCreadoutBoardMap
     , "pmt_placements_23Aug2023"  // PMTfragmentMap
     , "feb_channels"              // CRTsideMap
     , "crtfeb"                    // CRTtopMap

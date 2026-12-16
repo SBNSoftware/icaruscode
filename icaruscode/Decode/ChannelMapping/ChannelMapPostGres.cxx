@@ -90,6 +90,7 @@ namespace icarusDB::details {
 std::array<std::string, icarusDB::RunPeriods::NPeriods> const
 icarusDB::ChannelMapPostGres::PMTTimestampSet{
    "start"
+  ,"15dec2022"  // needs matching period_active entries in the hardware DB
   ,"23aug2023"
   ,"29aug2023"
 };
