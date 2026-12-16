@@ -51,6 +51,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <utility>
 #include <vector>
@@ -142,6 +143,24 @@ class icarus::crt::CRTHitRecoAlg {
   /// Reads the `TopCRTTimeCalibration` table (if present).
   void ConfigureTopTimeCalib(fhicl::ParameterSet const& pset);
 
+  /// South wall time correction (`SouthTimeCorrection`): per-FEB delay from the distance of the hit
+  /// to the readout end of the strip (+ module offset), instead of the average delay.
+  struct SouthTimeCorr {
+    bool enabled = false;
+    double propDelay = 0.;               ///< effective propagation delay [ns/cm]
+    std::set<int> febsWithSwappedReadout;  ///< FEBs (mac5) with the SiPMs at the strip end opposite to the GDML default
+    std::map<int, double> moduleOffset;  ///< GDML module number -> offset [ns]
+  } fSouthTimeCorr;
+
+  /// Reads the `SouthTimeCorrection` table (if present).
+  void ConfigureSouthTimeCorr(fhicl::ParameterSet const& pset);
+
+  /// Delay [ns] of a South FEB: SiPMtoFEBdelay + propDelay * distance from the readout + module offset.
+  double SouthFebDelay(int mac, int chan, geo::Point_t const& hitPoint);
+
+  /// GDML module number (`volAuxDetMINOSmodule<N>...`) of an AuxDet, -1 if none.
+  int ModuleNumber(std::size_t adid) const;
+
   /// Correction [ns] added to the Top CRT hit time; `pe`: PE of the 32 channels, `maxx`/`maxz`: hit strips.
   double TopTimeCalibCorrection(int mac, float const pe[32], int maxx,
                                 int maxz) const;
@@ -161,6 +180,15 @@ class icarus::crt::CRTHitRecoAlg {
 
   std::map<uint8_t, int32_t> FEB_T1delay_side;  //<mac5, delay in ns>
   std::map<uint8_t, int32_t> FEB_T0delay_side;  //<mac5, delay in ns>
+  /// Side CRT hits referred to the Side Global Trigger from the Side T1 resets (`SideGlobalTrigger`, N. Vardy)
+  /// instead of the Top CRT one; the two delay maps above come from `SideGlobalTrigger.FEBDelays`.
+  bool fSideGlobalTrigger = false;
+  /// Reads the `SideGlobalTrigger` table (if present).
+  void ConfigureSideGlobalTrigger(fhicl::ParameterSet const& pset);
+  /// Side GT group: West walls and North (true), East walls and South (false).
+  static bool IsSideGTWest(std::string const& region) {
+    return region == "WestSouth" || region == "WestCenter" || region == "WestNorth" || region == "North";
+  }
   // Top CRT sector timing correction (DocDB 29405): moved to TopCRTTimingTables.h, shared with the simulation.
   static bool compareBytime(art::Ptr<CRTData> const& a,
                             art::Ptr<CRTData> const& b) {

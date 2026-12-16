@@ -123,6 +123,7 @@ class icarus::crt::CRTDetSimAlg {
     bool   fTopDDTiming = false;
     /// Top CRT full readout: all 32 channels sampled (pedestal + noise, plus charge within the hold window).
     bool   fTopFullReadout = false;
+    std::set<int> fSideFEBsWithSwappedReadout;  //!< single-ended Side FEBs (mac5) with the SiPMs at the strip end opposite to the GDML default
     double fTopPedRMS = 0.;          //!< pedestal (zero-PE) width [ADC]
     double fTopHoldWindow = 50.;     //!< charge integration window around the triggering deposit [ns]
     vector<double> fTopDDWalkEdges;  //!< walk bin edges in ln(faintest channel PE)

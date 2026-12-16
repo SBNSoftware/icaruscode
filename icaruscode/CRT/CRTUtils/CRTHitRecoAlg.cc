@@ -1,5 +1,6 @@
 #include "CRTHitRecoAlg.h"
 #include <algorithm>
+#include <cctype>
 #include "larcore/CoreUtils/ServiceUtil.h"  // lar::providerFrom()
 using namespace icarus::crt;
 
@@ -31,8 +32,79 @@ void CRTHitRecoAlg::reconfigure(const fhicl::ParameterSet& pset) {
   fData = pset.get<bool>("Data", false);
   fGlobalT0Offset = pset.get<double>("GlobalT0Offset",0.);
   ConfigureTopTimeCalib(pset);
+  ConfigureSouthTimeCorr(pset);
+  ConfigureSideGlobalTrigger(pset);
   if (!fCSVFile.empty()) filecsv.open(fCSVFile);
   return;
+}
+
+//---------------------------------------------------------------------
+void CRTHitRecoAlg::ConfigureSideGlobalTrigger(fhicl::ParameterSet const& pset) {
+  fSideGlobalTrigger = false;
+  FEB_T0delay_side.clear();
+  FEB_T1delay_side.clear();
+  fhicl::ParameterSet cfg;
+  if (!pset.get_if_present("SideGlobalTrigger", cfg) || !cfg.get<bool>("Enable", false)) return;
+  fSideGlobalTrigger = true;
+  for (auto const& row : cfg.get<std::vector<std::vector<int>>>("FEBDelays")) {
+    if (row.size() != 3)
+      throw cet::exception("CRTHitRecoAlg")
+          << "SideGlobalTrigger.FEBDelays entries must be [ sim FEB, T0 delay, T1 delay ].\n";
+    FEB_T0delay_side[row[0]] = row[1];
+    FEB_T1delay_side[row[0]] = row[2];
+  }
+  mf::LogInfo("CRTHitRecoAlg") << "Side CRT hits referred to the Side Global Trigger (T1 reset), "
+                               << FEB_T1delay_side.size() << " FEBs";
+}
+
+//---------------------------------------------------------------------
+void CRTHitRecoAlg::ConfigureSouthTimeCorr(fhicl::ParameterSet const& pset) {
+  fSouthTimeCorr = SouthTimeCorr{};
+  fhicl::ParameterSet cfg;
+  if (!pset.get_if_present("SouthTimeCorrection", cfg)) return;
+  fSouthTimeCorr.enabled = cfg.get<bool>("Enable", false);
+  if (!fSouthTimeCorr.enabled) return;
+  fSouthTimeCorr.propDelay = cfg.get<double>("PropDelay", fPropDelay);
+  for (int mac : cfg.get<std::vector<int>>("FEBsWithSwappedReadout", {}))
+    fSouthTimeCorr.febsWithSwappedReadout.insert(mac);
+  for (auto const& [mod, off] :
+       cfg.get<std::vector<std::pair<int, double>>>("ModuleOffsets", {}))
+    fSouthTimeCorr.moduleOffset[mod] = off;
+}
+
+//---------------------------------------------------------------------
+int CRTHitRecoAlg::ModuleNumber(std::size_t adid) const {
+  std::string const name = fAuxDetGeom->AuxDet(adid).Name();
+  auto const pos = name.find("module");
+  if (pos == std::string::npos) return -1;
+  std::size_t end = pos + 6;
+  while (end < name.size() && std::isdigit(static_cast<unsigned char>(name[end]))) ++end;
+  if (end == pos + 6) return -1;
+  return std::stoi(name.substr(pos + 6, end - pos - 6));
+}
+
+//---------------------------------------------------------------------
+double CRTHitRecoAlg::SouthFebDelay(int mac, int chan,
+                                    geo::Point_t const& hitPoint) {
+  std::size_t const adid = fCrtutils.MacToAuxDetID(mac, chan);
+  auto const& strip = fAuxDetGeom->AuxDet(adid).SensitiveVolume(
+      fCrtutils.ChannelToAuxDetSensitiveID(mac, chan));
+  double const zloc = strip.toLocalCoords(hitPoint).Z();
+  double const halfLength = strip.HalfLength();
+  // FEBs with swapped readout: SiPMs at the local -z end of the strip (GDML default: +z)
+  double dist = fSouthTimeCorr.febsWithSwappedReadout.count(mac) ? halfLength + zloc
+                                                          : halfLength - zloc;
+  dist = std::clamp(dist, 0., 2. * halfLength);
+  double delay = double(fSiPMtoFEBdelay) + fSouthTimeCorr.propDelay * dist;
+  if (auto const it = fSouthTimeCorr.moduleOffset.find(ModuleNumber(adid));
+      it != fSouthTimeCorr.moduleOffset.end())
+    delay += it->second;
+  if (fVerbose)
+    mf::LogInfo("CRTHitRecoAlg: ")
+        << "South FEB " << mac << " chan " << chan << " module "
+        << ModuleNumber(adid) << ": distance from readout " << dist
+        << " cm, delay " << delay << " ns\n";
+  return delay;
 }
 
 //---------------------------------------------------------------------
@@ -179,7 +251,8 @@ vector<pair<sbn::crt::CRTHit, vector<int>>> CRTHitRecoAlg::CreateCRTHits(
   map<string, vector<size_t>> sideRegionToIndices;
 
   // sort by the time
-  std::sort(crtList.begin(), crtList.end(), compareBytime);
+  // stable: the returned data indices refer to this order (CRTSimHitProducer orders its data the same way)
+  std::stable_sort(crtList.begin(), crtList.end(), compareBytime);
   // Below is the calculation of the Global Trigger timestamp from the T1 reset
   // currently only done for top CRT T1 reset values
   // TODO: Validate side CRT global trigger timestamp reconstruction to be used 
@@ -189,6 +262,9 @@ vector<pair<sbn::crt::CRTHit, vector<int>>> CRTHitRecoAlg::CreateCRTHits(
   CRT_delay_map const FEB_delay_map = LoadFEBMap();
   std::vector<std::pair<int, ULong64_t>> CRTReset;
   ULong64_t TriggerArray[305] = {0};
+  // Side Global Trigger (SideGlobalTrigger): West + North and East + South
+  std::vector<std::pair<int, ULong64_t>> CRTReset_side_west, CRTReset_side_east;
+  ULong64_t TriggerArray_side_west[305] = {0}, TriggerArray_side_east[305] = {0};
   
   for (size_t crtdat_i = 0; crtdat_i < crtList.size(); crtdat_i++) {
     uint8_t mac = crtList[crtdat_i]->fMac5;
@@ -205,6 +281,14 @@ vector<pair<sbn::crt::CRTHit, vector<int>>> CRTHitRecoAlg::CreateCRTHits(
       TriggerArray[(int)mac] = Ts0T1ResetEvent;
       CRTReset.emplace_back((int)mac, Ts0T1ResetEvent);  // single GT
     }
+    if (fSideGlobalTrigger && type == 'm' && crtList[crtdat_i]->IsReference_TS1()) {
+      auto const t0d = FEB_T0delay_side.find(mac), t1d = FEB_T1delay_side.find(mac);
+      if (t0d == FEB_T0delay_side.end() || t1d == FEB_T1delay_side.end()) continue;
+      ULong64_t const Ts0T1ResetEvent = crtList[crtdat_i]->fTs0 + t0d->second - t1d->second;
+      bool const west = IsSideGTWest(region);
+      (west ? TriggerArray_side_west : TriggerArray_side_east)[(int)mac] = Ts0T1ResetEvent;
+      (west ? CRTReset_side_west : CRTReset_side_east).emplace_back((int)mac, Ts0T1ResetEvent);
+    }
   }
 
   const int trigger_offset =
@@ -219,6 +303,16 @@ vector<pair<sbn::crt::CRTHit, vector<int>>> CRTHitRecoAlg::CreateCRTHits(
   }
   for (int i = 0; i < 305; i++) {
     if (TriggerArray[i] == 0) TriggerArray[i] = GlobalTrigger;
+  }
+  if (fSideGlobalTrigger) {
+    // FEBs without their own T1 reset: mode of their side, else the same fallback as the Top GT
+    ULong64_t const fallback = (fData ? trigger_timestamp - trigger_offset : trigger_timestamp);
+    ULong64_t const gtWest = CRTReset_side_west.empty() ? fallback : GetMode(CRTReset_side_west);
+    ULong64_t const gtEast = CRTReset_side_east.empty() ? fallback : GetMode(CRTReset_side_east);
+    for (int i = 0; i < 305; i++) {
+      if (TriggerArray_side_west[i] == 0) TriggerArray_side_west[i] = gtWest;
+      if (TriggerArray_side_east[i] == 0) TriggerArray_side_east[i] = gtEast;
+    }
   }
   
   // loop over time-ordered CRTData
@@ -353,7 +447,10 @@ vector<pair<sbn::crt::CRTHit, vector<int>>> CRTHitRecoAlg::CreateCRTHits(
           uint8_t imac = (int)crtList[indices[index_i]]->fMac5;
           int adid = fCrtutils.MacToAuxDetID(imac, 0);
           string region = fCrtutils.GetAuxDetRegion(adid);
-          CRTHit hit = MakeSideHit(coinData, TriggerArray);  // using top CRT GT
+          // Top CRT GT, or the Side GT of this side (SideGlobalTrigger)
+          CRTHit hit = MakeSideHit(coinData, !fSideGlobalTrigger ? TriggerArray
+                                   : IsSideGTWest(region) ? TriggerArray_side_west
+                                   : TriggerArray_side_east);
 
           if (IsEmptyHit(hit)) {
             unusedDataIndex.push_back(indices[index_i]);
@@ -683,6 +780,15 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeSideHit(
 
   uint64_t southt0_v = -999, southt0_h = -999;
 
+  // per FEB: time stamp and channel with the highest PE (South time correction)
+  struct FebTiming {
+    uint64_t ts0;
+    int mac;
+    int maxChan = -1;
+    float maxPE = -1.f;
+  };
+  std::vector<FebTiming> febTimes;
+
   // loop over coinData to group FEBs into inner or outer layers (febA or febB)
   for (auto const& data : coinData) {
     if (adid == (int)fCrtutils.MacToAuxDetID((int)data->fMac5, 0)) {
@@ -700,6 +806,7 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeSideHit(
   for (auto const& data : coinData) {
     // if(!(region=="South")) continue;
     macs.push_back(data->fMac5);
+    febTimes.push_back({data->fTs0, (int)data->fMac5});
     adid = fCrtutils.MacToAuxDetID(macs.back(), 0);
 
     int layer = fCrtutils.GetMINOSLayerID(adid);
@@ -800,6 +907,10 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeSideHit(
       // float pe = (data->fAdc[chan]-fQPed)/fQSlope;
       if (pe <= fPEThresh) continue;
       nabove++;
+      if (pe > febTimes.back().maxPE) {
+        febTimes.back().maxPE = pe;
+        febTimes.back().maxChan = chan;
+      }
       if (fVerbose)
         mf::LogInfo("CRTHitRecoAlg: ")
             << "\nfebC (mac5, channel, gain, pedestal, adc, pe) = ("
@@ -996,8 +1107,9 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeSideHit(
           << " ,chal " << infn.channel << " ,  position " << infn.pos[2]
           << '\n';
 
-    if ((int)infn.mac5s != (int)informationA[i + 1].mac5s and
-        i < (int)informationA.size() - 1) {
+    // check bounds first: informationA[i + 1] is out of range for the last entry
+    if (i < (int)informationA.size() - 1 and
+        (int)infn.mac5s != (int)informationA[i + 1].mac5s) {
       layer1 = true;
 
       if ((int)infn.mac5s % 2 == 0)
@@ -1045,8 +1157,9 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeSideHit(
     auto i = &infn - informationB.data();
     auto const& adsGeo = adGeo.SensitiveVolume(infn.strip);  // trigger stripi
 
-    if ((int)infn.mac5s != (int)informationB[i + 1].mac5s and
-        i < (int)informationB.size() - 1) {
+    // check bounds first: informationB[i + 1] is out of range for the last entry
+    if (i < (int)informationB.size() - 1 and
+        (int)infn.mac5s != (int)informationB[i + 1].mac5s) {
       layer2 = true;
       mac5_2 = (int)infn.mac5s;
       t0_2 = (uint64_t)infn.t0;
@@ -1109,7 +1222,8 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeSideHit(
              (int) informationB.size() == 1 and
              (crossfeb == 7 or crossfeb == 5) and region != "South" &&
              region != "North") {
-    int z_pos = int64_t(t0_1 - t0_2) / (uint64_t(2 * fPropDelay));
+    // was an integer division by 0 (fPropDelay < 0.5); this branch is never reached (mac5_1, t0_1 not set)
+    double const z_pos = double(int64_t(t0_1 - t0_2)) / (2. * fPropDelay);
     crossfebpos = center + geo::Zaxis() * z_pos;
 
     hitpos.SetZ(crossfebpos.Z());
@@ -1225,7 +1339,20 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeSideHit(
   //    t1hit = std::reduce(t1trigs.begin(), t1trigs.end()) /
   //    (uint64_t)t1trigs.size(); t1hit = std::accumulate(t1trigs.begin(),
   //    t1trigs.end()) / (uint64_t)t1trigs.size();
-  if (!ttrigs.empty()) {
+  if (region == "South" && fSouthTimeCorr.enabled && !febTimes.empty()) {
+    // per-FEB delay from the distance of the hit to the readout end
+    geo::Point_t const hitPoint{hitpoint[0], hitpoint[1], hitpoint[2]};
+    uint64_t const offset = febTimes[0].ts0;
+    double rel_thit = 0.;
+    int nfeb = 0;
+    for (auto const& ft : febTimes) {
+      if (ft.maxChan < 0) continue;  // no channel above threshold
+      rel_thit += double(int64_t(ft.ts0 - offset)) -
+                  SouthFebDelay(ft.mac, ft.maxChan, hitPoint);
+      ++nfeb;
+    }
+    thit = nfeb ? offset + int64_t(std::lround(rel_thit / nfeb)) : 0;
+  } else if (!ttrigs.empty()) {
     uint64_t const offset = ttrigs[0];
     int64_t rel_thit = 0;
     for (uint64_t const t : ttrigs) {

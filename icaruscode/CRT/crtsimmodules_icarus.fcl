@@ -107,6 +107,10 @@ standard_icarus_crtsimalg:
   TopCRTPedestalRMS: 24.0
   TopCRTHoldWindow:  50.0
 
+  # single-ended Side FEBs (mac5) with the SiPMs at the strip end opposite to the GDML default
+  # (data: South horizontal FEBs 80-85, read at the outer ends). Empty: GDML default everywhere.
+  SideFEBsWithSwappedReadout: []
+
   #ADC threshold (not DAC value used for discriminator)
   QThresholdC: 169 #1.5 p.e.
   QThresholdM: 379 #4.5 p.e.

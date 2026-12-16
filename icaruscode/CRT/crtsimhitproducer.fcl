@@ -21,6 +21,7 @@ standard_crtsimhitrecoalg:
     CSVFile:              "data.csv" # dump time difference between both end readouts.  			   
     # Top CRT walk correction matching the data-driven timing of the simulation (old MC: { Enable: false })
     TopCRTTimeCalibration: @local::icarus_topcrt_timecalibration_run3_mc
+    SouthTimeCorrection: { Enable: false }  # data only
 }
 
 standard_crtsimhitproducer:

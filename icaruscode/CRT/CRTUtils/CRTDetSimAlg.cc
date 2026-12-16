@@ -88,9 +88,13 @@ namespace icarus{
            mf::LogInfo("CRTDetSimAlg") << "Top CRT data-driven timing: " << fTopDDWalkCorr.size()
                << " walk bins, global shift " << fTopDDGlobalShift << " ns, smearing " << fTopDDTimeSmear << " ns";
        }
-       // Top CRT ADC response from the database calibration (pedestal and gain per channel)
+       // Top and Side CRT ADC response from the database calibration (pedestal and gain per channel)
        fTopUseDBCalib = p.get<bool>("TopCRTUseDBCalibration", true);
        fQThresholdPEC = (fQThresholdC - fQPed) / fQSlope;
+       {
+           auto const v = p.get<std::vector<int>>("SideFEBsWithSwappedReadout", {}); 
+           fSideFEBsWithSwappedReadout = std::set<int>(v.begin(), v.end());
+       }
        fTopFullReadout = p.get<bool>("TopCRTFullReadout", false);
        fTopPedRMS = p.get<double>("TopCRTPedestalRMS", 0.);
        fTopHoldWindow = p.get<double>("TopCRTHoldWindow", 50.);
@@ -730,7 +734,10 @@ namespace icarus{
             // Note fromn Francesco: I found that the simulation swapped the readout position
             // in several cases. Top CRT are alwasys swapped, for the Side CRT i found this
             // happening in the South horizontal layers.
-            double distToReadout = abs( topReadoutEnd*adsGeo.HalfLength() - svHitPosLocal.Z())*0.01;
+            double readoutEnd = topReadoutEnd;
+            if (auxDetType == 'm' && fCrtutils->NFeb(adid) == 1 && fSideFEBsWithSwappedReadout.count(fCrtutils->ADToMac(adid).first))
+                readoutEnd = -1.;
+            double distToReadout = abs( readoutEnd*adsGeo.HalfLength() - svHitPosLocal.Z())*0.01;
             double distToReadout2 = abs(-adsGeo.HalfLength() - svHitPosLocal.Z())*0.01;
 
             double npeExpected = GetLongAtten(distToReadout) * qr;

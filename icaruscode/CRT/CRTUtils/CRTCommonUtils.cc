@@ -7,6 +7,27 @@
 
 using namespace icarus::crt;
 
+namespace {
+
+  // South wall: the layer is recognized by the direction of its strips (vertical or horizontal),
+  bool isVerticalStrip(geo::AuxDetSensitiveGeo const& strip)
+  {
+    return std::abs(strip.GetCenter(1.).Y() - strip.GetCenter(0.).Y()) > 0.5;
+  }
+
+  // World position of the center of the strips read out by a channel: in the MINOS modules
+  // a channel reads two adjacent strips, `firstStrip` and the next one.
+  // Note Francesco: previously despite a channel reading two strips, it was returning the central position
+  // of only the first strip! This introduced a bias of few cm in hit position reconstruction.
+  geo::Point_t channelCenter(geo::AuxDetGeo const& module, char type, std::size_t firstStrip)
+  {
+    auto const first = module.SensitiveVolume(firstStrip).GetCenter();
+    if (type != 'm' || firstStrip + 1 >= module.NSensitiveVolume()) return first;
+    return first + 0.5 * (module.SensitiveVolume(firstStrip + 1).GetCenter() - first);
+  }
+
+} // local namespace
+
 CRTCommonUtils::CRTCommonUtils() {
   fAuxDetGeom = art::ServiceHandle<geo::AuxDetGeometry const>()->GetProviderPtr();
   fGeoService  = lar::providerFrom<geo::Geometry>();
@@ -355,8 +376,7 @@ int CRTCommonUtils::GetLayerID(sim::AuxDetSimChannel const& adsc){
         // if south stack
         if( region == 46) {
 	  auto const& adsGeo = adGeo.SensitiveVolume(0);
-	  //            if(adsGeo.Length() < 500) //is cut module?
-	  if(adsGeo.Length() == 400 || adsGeo.Length() == 485.15) //is cut module?
+	  if(isVerticalStrip(adsGeo))
 	    layer = 1;
 	  else 
 	    layer = 0;
@@ -416,8 +436,7 @@ int CRTCommonUtils::GetLayerID(const art::Ptr<sim::AuxDetSimChannel> adsc){
         }
         // if south stack
         if( region == 46) {
-	  //if(adsGeo.Length() < 500) //is cut module?
-	  if(adsGeo.Length() == 400 || adsGeo.Length() == 485.15) //is cut module?
+	  if(isVerticalStrip(adsGeo))
                 layer = 1;
             else 
                 layer = 0;
@@ -468,8 +487,7 @@ int CRTCommonUtils::GetMINOSLayerID(size_t adid) {
     // if south stack
     if( region == 46) {
         auto const& adsGeo = adGeo.SensitiveVolume(0);
-	if(adsGeo.Length() == 400 || adsGeo.Length() == 485.15) //is cut module?
-	//        if(adsGeo.Length() < 500) //is cut module?
+	if(isVerticalStrip(adsGeo))
             layer = 1;
         else
             layer = 0;
@@ -492,9 +510,8 @@ TVector3 CRTCommonUtils::ChanToLocalCoords(uint8_t mac, int chan) {
     size_t adid  = MacToAuxDetID(mac,chan); //CRT module ID
     auto const& adGeo = fAuxDetGeom->AuxDet(adid); //CRT module
     int adsid = ChannelToAuxDetSensitiveID(mac,chan); //CRT strip ID
-    auto const& adsGeo = adGeo.SensitiveVolume(adsid); //CRT strip
 
-    auto const stripPosWorld = adsGeo.GetCenter();
+    auto const stripPosWorld = channelCenter(adGeo, MacToType(mac), adsid); //center of the CRT strip (pair)
     auto const modPos = adGeo.toLocalCoords(stripPosWorld);
 
     coords.SetXYZ(modPos.X(),modPos.Y(),modPos.Z());
@@ -509,9 +526,8 @@ TVector3 CRTCommonUtils::ChanToWorldCoords(uint8_t mac, int chan) {
     int adid  = MacToAuxDetID(mac,chan); //CRT module ID
     auto const& adGeo = fAuxDetGeom->AuxDet(adid); //CRT module
     int adsid = ChannelToAuxDetSensitiveID(mac,chan); //CRT strip ID
-    auto const& adsGeo = adGeo.SensitiveVolume(adsid); //CRT strip
 
-    auto const stripPosWorld = adsGeo.GetCenter();
+    auto const stripPosWorld = channelCenter(adGeo, MacToType(mac), adsid); //center of the CRT strip (pair)
 
     coords.SetXYZ(stripPosWorld.X(),stripPosWorld.Y(),stripPosWorld.Z());
     return coords;
