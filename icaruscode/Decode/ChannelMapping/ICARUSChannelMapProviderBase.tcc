@@ -51,7 +51,16 @@ bool icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::forRun(int run) {
       << "forRun(): can't determine the period of run " << run << "!\n";
   }
   
-  return forPeriod(period);
+  // the CRT calibration depends on the run, not only on the period
+  bool const newCRTCalibration = fChannelMappingAlg.SelectCRTCalibrationRun(run);
+  
+  if (forPeriod(period)) return true; // all the maps, CRT calibration included
+  
+  if (!newCRTCalibration) return false;
+  
+  updateCacheID("CRT");
+  readCRTCalibrationFromDatabase();
+  return true;
   
 } // icarusDB::ICARUSChannelMapProviderBase<>::forRun()
 
@@ -252,6 +261,16 @@ auto icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::getSideCRTCalibrationMap
 
 // -----------------------------------------------------------------------------
 template <typename ChMapAlg>
+double icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::getTopCRTLightYield
+  (int mac5, int chan) const
+{
+  auto const it = fTopCRTChannelToLightYieldMap.find({ mac5, chan });
+  return (it == fTopCRTChannelToLightYieldMap.cend())? -1.0: it->second;
+}
+
+
+// -----------------------------------------------------------------------------
+template <typename ChMapAlg>
 auto icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::findPMTfragmentEntry
   (unsigned int fragmentID) const -> PMTdigitizerInfoVec const*
 {
@@ -378,6 +397,18 @@ void icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::readFromDatabase() {
   
   
   // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  // CRT charge calibration and light yield 
+  readCRTCalibrationFromDatabase();
+  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  
+} // icarusDB::ICARUSChannelMapProviderBase<>::readFromDatabase()
+
+
+// -----------------------------------------------------------------------------
+template <typename ChMapAlg>
+void icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::readCRTCalibrationFromDatabase()
+{
+  
   // CRT Charge Calibration initialization
   fSideCRTChannelToCalibrationMap.clear();
   if (fChannelMappingAlg.BuildSideCRTCalibrationMap
@@ -398,10 +429,19 @@ void icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::readFromDatabase() {
     }
   }
   
+  fTopCRTChannelToLightYieldMap.clear();
+  if (fChannelMappingAlg.BuildTopCRTLightYieldMap(fTopCRTChannelToLightYieldMap))
+  {
+    mfLogError() << "******* FAILED TO CONFIGURE Top CRT light yield  ********";
+    throw myException()
+      << "Cannot recover the Top CRT light yield information from the database.\n";
+  }
+  else if (fDiagnosticOutput) {
+    mfLogVerbatim() << "Top CRT light yield map has "
+      << fTopCRTChannelToLightYieldMap.size() << " channels";
+  }
   
-  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  
-} // icarusDB::ICARUSChannelMapProviderBase<>::readFromDatabase()
+} // icarusDB::ICARUSChannelMapProviderBase<>::readCRTCalibrationFromDatabase()
 
 
 // -----------------------------------------------------------------------------

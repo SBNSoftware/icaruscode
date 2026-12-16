@@ -160,6 +160,11 @@ class icarusDB::IICARUSChannelMapProvider: public util::CacheCounter {
   virtual std::pair<double, double> getSideCRTCalibrationMap
     (int mac5, int chan) const = 0;
   
+  /// Returns the light yield of a Top CRT channel [pe per MeV
+  /// deposited in the strip, average over the strip], negative if not available.
+  virtual double getTopCRTLightYield(int /* mac5 */, int /* chan */) const
+    { return -1.0; }
+  
   /// @}
   /// --- END ----- CRT information --------------------------------------------
 

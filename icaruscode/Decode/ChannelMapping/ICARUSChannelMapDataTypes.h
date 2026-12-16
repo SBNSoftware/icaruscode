@@ -153,6 +153,9 @@ namespace icarusDB {
   using SideCRTChannelToCalibrationMap
     = std::map<SideCRTMac5ToChannelPair, SideCRTGainToPedPair>;
   
+  /// Map of Top CRT (mac5, channel) light yield [pe/MeV].
+  using TopCRTChannelToLightYieldMap = std::map<SideCRTMac5ToChannelPair, double>;
+  
   /// @}
   
   // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

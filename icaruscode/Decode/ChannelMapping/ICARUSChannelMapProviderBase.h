@@ -233,6 +233,9 @@ class icarusDB::ICARUSChannelMapProviderBase
   virtual std::pair<double, double> getSideCRTCalibrationMap
     (int mac5, int chan) const override;
   
+  /// Returns the light yield of a Top CRT channel [PE/MeV], negative if missing.
+  virtual double getTopCRTLightYield(int mac5, int chan) const override;
+  
   /// @}
   /// --- END ----- CRT information --------------------------------------------
 
@@ -274,11 +277,17 @@ class icarusDB::ICARUSChannelMapProviderBase
 
   icarusDB::SideCRTChannelToCalibrationMap fSideCRTChannelToCalibrationMap;
   
+  icarusDB::TopCRTChannelToLightYieldMap fTopCRTChannelToLightYieldMap;
+  
   // --- END ----- Cache -------------------------------------------------------
   
 
   /// Has the channel mapping tool fill the mapping caches.
   void readFromDatabase();
+  
+  /// Has the channel mapping tool fill the CRT calibration caches
+  /// (gains, pedestals, Top CRT light yield).
+  void readCRTCalibrationFromDatabase();
   
   /// Returns the list of records of all channels in the PMT readout board with
   /// the specified fragment.

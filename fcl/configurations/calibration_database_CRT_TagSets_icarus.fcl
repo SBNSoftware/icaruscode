@@ -10,4 +10,12 @@ CRT_CalibrationTags_Oct2023: {
 
 }
 
+## Run-dependent Top CRT gains and pedestals (Run2, Run3), Top CRT light yield,
+## Side CRT FEBs renumbered as in the channel map of icarus_data >= v10_20_03
+CRT_CalibrationTags_Dec2026: {
+
+  crt_gain_reco_data: "v2r0"
+
+}
+
 END_PROLOG
