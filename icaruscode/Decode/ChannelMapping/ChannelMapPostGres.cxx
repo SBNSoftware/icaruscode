@@ -93,6 +93,7 @@ icarusDB::ChannelMapPostGres::PMTTimestampSet{
   ,"15dec2022"  // needs matching period_active entries in the hardware DB
   ,"23aug2023"
   ,"29aug2023"
+  ,"13oct2023"
 };
 
 

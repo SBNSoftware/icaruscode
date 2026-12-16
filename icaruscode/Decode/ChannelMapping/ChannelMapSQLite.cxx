@@ -187,6 +187,13 @@ const icarusDB::ChannelMapSQLite::TableNameSets{
     , "pmt_placements_29Aug2023"  // PMTfragmentMap
     , "feb_channels"              // CRTsideMap
     , "crtfeb"                    // CRTtopMap
+  },
+  TableNames_t{
+      "readout_boards"            // TPCfragmentMap
+    , "daq_channels"              // TPCreadoutBoardMap
+    , "pmt_placements_13Oct2023"  // PMTfragmentMap
+    , "feb_channels"              // CRTsideMap
+    , "crtfeb"                    // CRTtopMap
   }
 }; // icarusDB::ChannelMapSQLite::TableNameSets
 
