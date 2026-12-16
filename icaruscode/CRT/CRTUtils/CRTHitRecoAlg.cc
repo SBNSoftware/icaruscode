@@ -30,8 +30,69 @@ void CRTHitRecoAlg::reconfigure(const fhicl::ParameterSet& pset) {
   fCSVFile = pset.get<std::string>("CSVFile", "");
   fData = pset.get<bool>("Data", false);
   fGlobalT0Offset = pset.get<double>("GlobalT0Offset",0.);
+  ConfigureTopTimeCalib(pset);
   if (!fCSVFile.empty()) filecsv.open(fCSVFile);
   return;
+}
+
+//---------------------------------------------------------------------
+void CRTHitRecoAlg::ConfigureTopTimeCalib(fhicl::ParameterSet const& pset) {
+  fTopTimeCalib = TopCRTTimeCalib{};
+  fhicl::ParameterSet cal;
+  if (!pset.get_if_present("TopCRTTimeCalibration", cal)) return;
+  fTopTimeCalib.enabled = cal.get<bool>("Enable", false);
+  if (!fTopTimeCalib.enabled) return;
+  fTopTimeCalib.applyToSim = cal.get<bool>("ApplyToSimulation", false);
+  fTopTimeCalib.timeWalkFaintestChannelEdges =
+      cal.get<std::vector<double>>("TimeWalkFaintestChannelEdges", {});
+  fTopTimeCalib.walkCorr = cal.get<std::vector<double>>("WalkCorrection", {});
+  if (!fTopTimeCalib.walkCorr.empty() &&
+      fTopTimeCalib.walkCorr.size() + 1 != fTopTimeCalib.timeWalkFaintestChannelEdges.size()) {
+    throw cet::exception("CRTHitRecoAlg")
+        << "TopCRTTimeCalibration: WalkCorrection has "
+        << fTopTimeCalib.walkCorr.size() << " entries but TimeWalkFaintestChannelEdges has "
+        << fTopTimeCalib.timeWalkFaintestChannelEdges.size() << " (expected one more).\n";
+  }
+  for (auto const& [mac, off] :
+       cal.get<std::vector<std::pair<int, double>>>("FEBOffsets", {}))
+    fTopTimeCalib.febOffset[mac] = off;
+  for (auto const& [key, off] :
+       cal.get<std::vector<std::pair<int, double>>>("ChannelOffsets", {}))
+    fTopTimeCalib.chanOffset[key] = off;
+  fTopTimeCalib.globalShift = cal.get<double>("GlobalShift", 0.);
+  mf::LogInfo("CRTHitRecoAlg")
+      << "Top CRT residual time calibration enabled ("
+      << (fTopTimeCalib.applyToSim ? "data; walk also on simulation" : "data only")
+      << "): "
+      << fTopTimeCalib.walkCorr.size() << " walk bins, "
+      << fTopTimeCalib.febOffset.size() << " FEB offsets, "
+      << fTopTimeCalib.chanOffset.size() << " channel offsets, global shift "
+      << fTopTimeCalib.globalShift << " ns";
+}
+
+//---------------------------------------------------------------------
+double CRTHitRecoAlg::TopTimeCalibCorrection(int mac, float const pe[32],
+                                             int maxx, int maxz) const {
+  if (!fTopTimeCalib.enabled) return 0.;
+  if (!fData && !fTopTimeCalib.applyToSim) return 0.;
+  // the four fibres of the two hit strips (strip k is read by channels 2k, 2k+1)
+  int const chans[4] = {2 * maxx, 2 * maxx + 1, 2 * maxz, 2 * maxz + 1};
+  int chmin = chans[0];
+  for (int const ch : chans)
+    if (pe[ch] < pe[chmin]) chmin = ch;
+  // walk: same table as the data-driven CRT simulation
+  double corr = -fTopTimeCalib.globalShift +
+                icarus::crt::TopCRTWalkCorrection(fTopTimeCalib.timeWalkFaintestChannelEdges,
+                                                  fTopTimeCalib.walkCorr,
+                                                  pe[chmin]);
+  if (!fData) return corr;  // FEB and channel offsets are properties of the hardware
+  if (auto const it = fTopTimeCalib.febOffset.find(mac);
+      it != fTopTimeCalib.febOffset.end())
+    corr += it->second;
+  if (auto const it = fTopTimeCalib.chanOffset.find(mac * 32 + chmin);
+      it != fTopTimeCalib.chanOffset.end())
+    corr += it->second;
+  return corr;
 }
 
 //---------------------------------------------------------------------------------------
@@ -397,6 +458,7 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeTopHit(
   bool findx = false, findz = false;
   int maxx = 0, maxz = 0;
   double sum = 0;
+  float chanPE[32] = {0.f};  // calibrated PE per channel (residual time calibration)
   for (int chan = 0; chan < 32; chan++) {
     sum = sum + data->fAdc[chan];
     std::pair<double, double> const chg_cal =
@@ -405,6 +467,7 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeTopHit(
     //float pe = (data->fAdc[chan] - ftopPed) / ftopGain;
     //      if(pe<=fPEThresh) continue;
     if (pe<0) pe=0;
+    chanPE[chan] = pe;
     nabove++;
     int adsid = fCrtutils.ChannelToAuxDetSensitiveID(mac, chan);
     petot += pe;
@@ -415,11 +478,12 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeTopHit(
     if (adsid >= 0 && adsid < 8) {
       // hitpos.SetX(pe*postmp.X()+hitpos.X());
       // hitpos.SetX(postmp.X()+hitpos.X());
+      // a layer counts only if it has signal (otherwise `sector` is wrong)
       if (pe > pemaxx) {
         pemaxx = pe;
         maxx = adsid;
+        findx = true;
       }
-      findx = true;
     }
     // strip along x-direction
     else if (adsid >= 8 && adsid < 16) {
@@ -428,8 +492,8 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeTopHit(
       if (pe > pemaxz) {
         pemaxz = pe;
         maxz = adsid;
+        findz = true;
       }
-      findz = true;
     } else {
       mf::LogError("CRTHitRecoAlg::MakeTopHit")
           << "auxDetSensitive ID out of range!" << '\n';
@@ -478,9 +542,14 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeTopHit(
   // uint64_t const corr = (uint64_t)round(abs((92.0+corrPos)*fPropDelay));
   // //Obsolete
   double corr = 0;
-  if (findz == true && findx == true) corr = TopCRT_TimingCorr[sector];
-  thit -= (uint64_t)round(corr);
-  thit1 -= (int64_t)round(corr);
+  if (findz == true && findx == true) {
+    corr = icarus::crt::TopCRTSectorTimingCorr[sector];
+    // residual calibration (walk, FEB offsets), added to the hit time
+    corr -= TopTimeCalibCorrection(mac, chanPE, maxx, maxz);
+  }
+  // signed arithmetic: corr may be negative
+  thit = static_cast<uint64_t>(static_cast<int64_t>(thit) - std::llround(corr));
+  thit1 -= std::llround(corr);
 
   auto const hitpoint =
       adGeo.toWorldCoords(hitlocal);  // tranform from module to world coords
