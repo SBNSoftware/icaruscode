@@ -170,15 +170,13 @@ void HitMerger::produce(art::Event & evt)
             
             // Create and save the new recob::Hit with the correct WireID
             outputHitPtrVec->emplace_back(recob::HitCreator(*hit2D, hit2D->WireID()).copy());
-            
-            // Recover a pointer to it...
-            recob::Hit* newHit = &outputHitPtrVec->back();
-            
-            // Create a mapping from this hit to an art Ptr representing it
-            recobHitToPtrMap[newHit] = ptrMaker(outputHitPtrVec->size()-1);
         }
     }
     
+    // Map each new hit to an art Ptr representing it
+    for(size_t hitIdx = 0; hitIdx < outputHitPtrVec->size(); hitIdx++)
+        recobHitToPtrMap[&(*outputHitPtrVec)[hitIdx]] = ptrMaker(hitIdx);
+
     // Set up to make the associations (if desired)
     makeWireAssns(evt, *wireAssns, recobHitToPtrMap);
     
