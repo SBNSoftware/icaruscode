@@ -191,7 +191,10 @@ icarusDB::ChannelMapSQLite::ChannelMapSQLite(Config const& config)
   , fDBFileName     { config.DBFileName() }
   , fCalibDBFileName{ config.CalibDBFileName() }
   , fTag            { config.Tag() }
+  , fTimingDBFileName{ config.TimingDBFileName() }
+  , fTimingTag      { config.TimingTag() }
   , fCRTCalibrationRunConfig{ config.CRTCalibrationRun() }
+  , fCRTCalibrationRun{ fCRTCalibrationRunConfig } // forced run valid also before forRun()
 {
   if (fCRTCalibrationRunConfig > 0) {
     mfLogInfo() << "CRT calibration (tag '" << fTag << "') from run "
@@ -216,8 +219,8 @@ bool icarusDB::ChannelMapSQLite::SelectCRTCalibrationRun(int run) {
 
 
 // -----------------------------------------------------------------------------
-std::unique_ptr<lariov::DBFolder> icarusDB::ChannelMapSQLite::openCRTCalibration
-  () const
+std::unique_ptr<lariov::DBFolder> icarusDB::ChannelMapSQLite::openCRTFolder
+  (std::string const& folder, std::string const& tag, bool& fallbackReported) const
 {
   // time stamp of the last interval of the tags so far (December 2021),
   // used when no run is selected or the run precedes all the intervals
@@ -230,28 +233,36 @@ std::unique_ptr<lariov::DBFolder> icarusDB::ChannelMapSQLite::openCRTCalibration
         + 1'000'000'000ULL) * 1'000'000'000ULL;
     try {
       auto database = std::make_unique<lariov::DBFolder>
-        (fCalibDBFileName, "", "", fTag, true, false);
+        (folder, "", "", tag, true, false);
       database->UpdateData(runTime);
       return database;
     }
     catch (cet::exception const&) {
       // the run precedes the first interval of validity of the tag
-      if (!fCRTCalibrationFallbackReported) {
+      if (!fallbackReported) {
         mfLogWarning()
-          << "No CRT calibration for run " << fCRTCalibrationRun << " in '"
-          << fCalibDBFileName << "' (tag '" << fTag
+          << "No data for run " << fCRTCalibrationRun << " in '"
+          << folder << "' (tag '" << tag
           << "'): using the last interval of the tag.";
-        fCRTCalibrationFallbackReported = true;
+        fallbackReported = true;
       }
     }
   } // if run
   
   auto database = std::make_unique<lariov::DBFolder>
-    (fCalibDBFileName, "", "", fTag, true, false);
+    (folder, "", "", tag, true, false);
   database->UpdateData(LastIntervalTime);
   return database;
   
-} // icarusDB::ChannelMapSQLite::openCRTCalibration()
+} // icarusDB::ChannelMapSQLite::openCRTFolder()
+
+
+// -----------------------------------------------------------------------------
+std::unique_ptr<lariov::DBFolder> icarusDB::ChannelMapSQLite::openCRTCalibration
+  () const
+{
+  return openCRTFolder(fCalibDBFileName, fTag, fCRTCalibrationFallbackReported);
+}
 
 
 // -----------------------------------------------------------------------------
@@ -831,6 +842,48 @@ int icarusDB::ChannelMapSQLite::BuildTopCRTLightYieldMap
   
   return 0;
 } // icarusDB::ChannelMapSQLite::BuildTopCRTLightYieldMap()
+
+
+// -----------------------------------------------------------------------------
+int icarusDB::ChannelMapSQLite::BuildCRTFEBTimingMap
+  (CRTFEBTimingMap& crtFEBTimingMap) const
+{
+  crtFEBTimingMap.clear();
+  if (fTimingDBFileName.empty()) return 0;
+  
+  // same run as the CRT calibration
+  auto const pDatabase
+    = openCRTFolder(fTimingDBFileName, fTimingTag, fCRTTimingFallbackReported);
+  lariov::DBFolder& database = *pDatabase;
+  
+  std::vector<unsigned int> channels;
+  database.GetChannelList(channels);
+  
+  for (unsigned int const channel: channels) {
+    long subsystem, mac5, cableDelay, resetDelay, changeTime, cableDelayAfter;
+    double timeOffset;
+    database.GetNamedChannelData(channel, "subsystem", subsystem);
+    database.GetNamedChannelData(channel, "mac5", mac5);
+    database.GetNamedChannelData(channel, "cabledelay", cableDelay);
+    database.GetNamedChannelData(channel, "resetdelay", resetDelay);
+    database.GetNamedChannelData(channel, "timeoffset", timeOffset);
+    database.GetNamedChannelData(channel, "changetime", changeTime);
+    database.GetNamedChannelData(channel, "cabledelayafter", cableDelayAfter);
+    CRTFEBTimingInfo info;
+    info.subsystem = subsystem;
+    info.hwMac5 = mac5;
+    info.cableDelay = cableDelay;
+    info.resetDelay = resetDelay;
+    info.timeOffset = timeOffset;
+    info.changeTime = changeTime;
+    info.cableDelayAfter = cableDelayAfter;
+    crtFEBTimingMap.emplace(std::make_pair((int) subsystem, (int) mac5), info);
+  }
+  mfLogDebug() << "CRT timing: " << crtFEBTimingMap.size() << " FEBs from '"
+    << fTimingDBFileName << "' (tag '" << fTimingTag << "')";
+  
+  return 0;
+} // icarusDB::ChannelMapSQLite::BuildCRTFEBTimingMap()
 
 
 // -----------------------------------------------------------------------------

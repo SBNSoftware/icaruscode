@@ -271,6 +271,26 @@ double icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::getTopCRTLightYield
 
 // -----------------------------------------------------------------------------
 template <typename ChMapAlg>
+auto icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::getCRTFEBTiming
+  (int subsystem, int hwMac5) const -> CRTFEBTimingInfo const*
+{
+  auto const it = fCRTFEBTimingMap.find({ subsystem, hwMac5 });
+  return (it == fCRTFEBTimingMap.cend())? nullptr: &(it->second);
+}
+
+
+// -----------------------------------------------------------------------------
+template <typename ChMapAlg>
+auto icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::getCRTFEBTimingBySimMac
+  (int simMac5) const -> CRTFEBTimingInfo const*
+{
+  auto const it = fCRTFEBTimingBySimMac.find(simMac5);
+  return (it == fCRTFEBTimingBySimMac.cend())? nullptr: it->second;
+}
+
+
+// -----------------------------------------------------------------------------
+template <typename ChMapAlg>
 auto icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::findPMTfragmentEntry
   (unsigned int fragmentID) const -> PMTdigitizerInfoVec const*
 {
@@ -439,6 +459,26 @@ void icarusDB::ICARUSChannelMapProviderBase<ChMapAlg>::readCRTCalibrationFromDat
   else if (fDiagnosticOutput) {
     mfLogVerbatim() << "Top CRT light yield map has "
       << fTopCRTChannelToLightYieldMap.size() << " channels";
+  }
+  
+  // CRT FEB timing; simulation mac5 from the channel mapping of this period
+  fCRTFEBTimingMap.clear();
+  fCRTFEBTimingBySimMac.clear();
+  if (fChannelMappingAlg.BuildCRTFEBTimingMap(fCRTFEBTimingMap)) {
+    mfLogError() << "******* FAILED TO CONFIGURE CRT FEB timing  ********";
+    throw myException()
+      << "Cannot recover the CRT FEB timing information from the database.\n";
+  }
+  for (auto& [ key, info ]: fCRTFEBTimingMap) {
+    unsigned int const sim = (info.subsystem == 1)
+      ? gettopSimMacAddress(info.hwMac5): getSimMacAddress(info.hwMac5);
+    if (sim == 0) continue; // not in the channel mapping
+    info.simMac5 = sim;
+    fCRTFEBTimingBySimMac[sim] = &info;
+  }
+  if (fDiagnosticOutput) {
+    mfLogVerbatim() << "CRT FEB timing map has " << fCRTFEBTimingMap.size()
+      << " FEBs (" << fCRTFEBTimingBySimMac.size() << " in the channel mapping)";
   }
   
 } // icarusDB::ICARUSChannelMapProviderBase<>::readCRTCalibrationFromDatabase()

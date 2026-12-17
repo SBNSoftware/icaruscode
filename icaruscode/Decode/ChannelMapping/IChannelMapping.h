@@ -115,6 +115,10 @@ class icarusDB::IChannelMapping {
   virtual int BuildTopCRTLightYieldMap(TopCRTChannelToLightYieldMap& map) const
     { map.clear(); return 0; }
   
+  /// Fill CRT FEB timing constants by (subsystem, hardware mac5) (empty if not supported).
+  virtual int BuildCRTFEBTimingMap(CRTFEBTimingMap& map) const
+    { map.clear(); return 0; }
+  
   /// @}
   // --- END ----- CRT mapping -------------------------------------------------
   

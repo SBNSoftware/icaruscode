@@ -15,6 +15,7 @@ CRT_CalibrationTags_Oct2023: {
 CRT_CalibrationTags_Dec2026: {
 
   crt_gain_reco_data: "v2r0"
+  crt_timing_data:    "v1r0"
 
 }
 

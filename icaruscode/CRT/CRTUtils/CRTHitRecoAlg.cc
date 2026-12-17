@@ -41,20 +41,19 @@ void CRTHitRecoAlg::reconfigure(const fhicl::ParameterSet& pset) {
 //---------------------------------------------------------------------
 void CRTHitRecoAlg::ConfigureSideGlobalTrigger(fhicl::ParameterSet const& pset) {
   fSideGlobalTrigger = false;
-  FEB_T0delay_side.clear();
-  FEB_T1delay_side.clear();
   fhicl::ParameterSet cfg;
   if (!pset.get_if_present("SideGlobalTrigger", cfg) || !cfg.get<bool>("Enable", false)) return;
   fSideGlobalTrigger = true;
-  for (auto const& row : cfg.get<std::vector<std::vector<int>>>("FEBDelays")) {
-    if (row.size() != 3)
-      throw cet::exception("CRTHitRecoAlg")
-          << "SideGlobalTrigger.FEBDelays entries must be [ sim FEB, T0 delay, T1 delay ].\n";
-    FEB_T0delay_side[row[0]] = row[1];
-    FEB_T1delay_side[row[0]] = row[2];
-  }
-  mf::LogInfo("CRTHitRecoAlg") << "Side CRT hits referred to the Side Global Trigger (T1 reset), "
-                               << FEB_T1delay_side.size() << " FEBs";
+  mf::LogInfo("CRTHitRecoAlg") << "Side CRT hits referred to the Side Global Trigger (T1 reset, CRT timing database)";
+}
+
+//---------------------------------------------------------------------
+long CRTHitRecoAlg::ResetDelay(int mac) const {
+  auto const* timing = fChannelMap->getCRTFEBTimingBySimMac(mac);
+  if (!timing || timing->resetDelay < 0)
+    throw cet::exception("CRTHitRecoAlg")
+        << "No T1 reset delay for CRT FEB " << mac << " (simulation mac5) in the CRT timing database.\n";
+  return timing->resetDelay;
 }
 
 //---------------------------------------------------------------------
@@ -125,9 +124,6 @@ void CRTHitRecoAlg::ConfigureTopTimeCalib(fhicl::ParameterSet const& pset) {
         << fTopTimeCalib.walkCorr.size() << " entries but TimeWalkFaintestChannelEdges has "
         << fTopTimeCalib.timeWalkFaintestChannelEdges.size() << " (expected one more).\n";
   }
-  for (auto const& [mac, off] :
-       cal.get<std::vector<std::pair<int, double>>>("FEBOffsets", {}))
-    fTopTimeCalib.febOffset[mac] = off;
   for (auto const& [key, off] :
        cal.get<std::vector<std::pair<int, double>>>("ChannelOffsets", {}))
     fTopTimeCalib.chanOffset[key] = off;
@@ -136,8 +132,7 @@ void CRTHitRecoAlg::ConfigureTopTimeCalib(fhicl::ParameterSet const& pset) {
       << "Top CRT residual time calibration enabled ("
       << (fTopTimeCalib.applyToSim ? "data; walk also on simulation" : "data only")
       << "): "
-      << fTopTimeCalib.walkCorr.size() << " walk bins, "
-      << fTopTimeCalib.febOffset.size() << " FEB offsets, "
+      << fTopTimeCalib.walkCorr.size() << " walk bins, FEB offsets from the CRT timing database, "
       << fTopTimeCalib.chanOffset.size() << " channel offsets, global shift "
       << fTopTimeCalib.globalShift << " ns";
 }
@@ -158,9 +153,8 @@ double CRTHitRecoAlg::TopTimeCalibCorrection(int mac, float const pe[32],
                                                   fTopTimeCalib.walkCorr,
                                                   pe[chmin]);
   if (!fData) return corr;  // FEB and channel offsets are properties of the hardware
-  if (auto const it = fTopTimeCalib.febOffset.find(mac);
-      it != fTopTimeCalib.febOffset.end())
-    corr += it->second;
+  if (auto const* timing = fChannelMap->getCRTFEBTimingBySimMac(mac))
+    corr += timing->timeOffset;
   if (auto const it = fTopTimeCalib.chanOffset.find(mac * 32 + chmin);
       it != fTopTimeCalib.chanOffset.end())
     corr += it->second;
@@ -253,13 +247,8 @@ vector<pair<sbn::crt::CRTHit, vector<int>>> CRTHitRecoAlg::CreateCRTHits(
   // sort by the time
   // stable: the returned data indices refer to this order (CRTSimHitProducer orders its data the same way)
   std::stable_sort(crtList.begin(), crtList.end(), compareBytime);
-  // Below is the calculation of the Global Trigger timestamp from the T1 reset
-  // currently only done for top CRT T1 reset values
-  // TODO: Validate side CRT global trigger timestamp reconstruction to be used 
-  // for the reference for side CRT hits, currently a couple ns off. -AH 01/19/2024
-
-  // Load Delays map for Top CRT
-  CRT_delay_map const FEB_delay_map = LoadFEBMap();
+  // Global Trigger time stamp from the T1 reset events: T1 reset time stamp - reset delay
+  // (CRT timing database); Top CRT, and Side CRT if SideGlobalTrigger is enabled
   std::vector<std::pair<int, ULong64_t>> CRTReset;
   ULong64_t TriggerArray[305] = {0};
   // Side Global Trigger (SideGlobalTrigger): West + North and East + South
@@ -272,19 +261,13 @@ vector<pair<sbn::crt::CRTHit, vector<int>>> CRTHitRecoAlg::CreateCRTHits(
     char type = fCrtutils.GetAuxDetType(adid);
     string region = fCrtutils.GetAuxDetRegion(adid);
     
-    // For the time being, Only Top CRT delays are loaded, nothing to do for
-    // Side CRT yet
     if (type == 'c' && crtList[crtdat_i]->IsReference_TS1()) {
-      ULong64_t Ts0T1ResetEvent = crtList[crtdat_i]->fTs0 +
-                                  FEB_delay_map.at((int)mac + 73).T0_delay -
-                                  FEB_delay_map.at((int)mac + 73).T1_delay;
+      ULong64_t Ts0T1ResetEvent = crtList[crtdat_i]->fTs0 - ResetDelay(mac);
       TriggerArray[(int)mac] = Ts0T1ResetEvent;
       CRTReset.emplace_back((int)mac, Ts0T1ResetEvent);  // single GT
     }
     if (fSideGlobalTrigger && type == 'm' && crtList[crtdat_i]->IsReference_TS1()) {
-      auto const t0d = FEB_T0delay_side.find(mac), t1d = FEB_T1delay_side.find(mac);
-      if (t0d == FEB_T0delay_side.end() || t1d == FEB_T1delay_side.end()) continue;
-      ULong64_t const Ts0T1ResetEvent = crtList[crtdat_i]->fTs0 + t0d->second - t1d->second;
+      ULong64_t const Ts0T1ResetEvent = crtList[crtdat_i]->fTs0 - ResetDelay(mac);
       bool const west = IsSideGTWest(region);
       (west ? TriggerArray_side_west : TriggerArray_side_east)[(int)mac] = Ts0T1ResetEvent;
       (west ? CRTReset_side_west : CRTReset_side_east).emplace_back((int)mac, Ts0T1ResetEvent);

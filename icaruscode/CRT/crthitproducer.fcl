@@ -1,5 +1,4 @@
 #include "topcrt_timecalibration_icarus.fcl"
-#include "sidecrt_globaltrigger_icarus.fcl"
 
 BEGIN_PROLOG
 
@@ -30,9 +29,9 @@ standard_crthitrecoalg:
       FEBsWithSwappedReadout: [ 80, 81, 82, 83, 84, 85 ]  # SiPMs at the outer end, opposite to the GDML default
       ModuleOffsets:   [ [113, 2.4], [114, -2.4], [115, -8.6] ]
     }
-    # Side CRT Global Trigger from the Side T1 resets (N. Vardy); off: Side hits use the Top CRT GT.
-    # To use it: SideGlobalTrigger.Enable: true
-    SideGlobalTrigger: @local::icarus_sidecrt_globaltrigger
+    # Side CRT Global Trigger from the Side T1 resets (N. Vardy, reset delays in the CRT timing database);
+    # off: Side hits use the Top CRT GT
+    SideGlobalTrigger: { Enable: false }
 
 }
 

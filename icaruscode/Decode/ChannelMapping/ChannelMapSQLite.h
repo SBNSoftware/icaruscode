@@ -62,6 +62,18 @@ class icarusDB::ChannelMapSQLite
       Comment{ "tag/version of the database to load" }
       };
     
+    fhicl::Atom<std::string> TimingDBFileName {
+      Name{ "TimingDBFileName" },
+      Comment{ "name of the CRT timing database SQLite file (empty: not used)" },
+      ""
+      };
+    
+    fhicl::Atom<std::string> TimingTag {
+      Name{ "TimingTag" },
+      Comment{ "tag/version of the CRT timing database" },
+      ""
+      };
+    
     fhicl::Atom<int> CRTCalibrationRun {
       Name{ "CRTCalibrationRun" },
       Comment{
@@ -147,6 +159,9 @@ class icarusDB::ChannelMapSQLite
   virtual int BuildTopCRTLightYieldMap(TopCRTChannelToLightYieldMap&) const
     override;
   
+  /// Fill CRT FEB timing (CRT timing database, same run as the CRT calibration).
+  virtual int BuildCRTFEBTimingMap(CRTFEBTimingMap&) const override;
+  
   
     private:
 
@@ -171,6 +186,8 @@ class icarusDB::ChannelMapSQLite
   std::string const fDBFileName;      ///< File name of our SQLite database.
   std::string const fCalibDBFileName; ///< File name of our side CRT calibration SQLite database.
   std::string const fTag;             ///< Tag for conditioned database.
+  std::string const fTimingDBFileName; ///< File name of the CRT timing SQLite database (empty: none).
+  std::string const fTimingTag;       ///< Tag of the CRT timing database.
   int const fCRTCalibrationRunConfig; ///< Run forced for the CRT calibration (0: none).
   
   std::string const fLogCategory;     ///< Message facility category name.
@@ -188,6 +205,13 @@ class icarusDB::ChannelMapSQLite
   
   /// Opens the CRT calibration database at the interval of `fCRTCalibrationRun`.
   std::unique_ptr<lariov::DBFolder> openCRTCalibration() const;
+  
+  /// Whether the fallback to the last interval of the CRT timing tag was already reported.
+  mutable bool fCRTTimingFallbackReported = false;
+  
+  /// Opens a CRT database folder at the interval of `fCRTCalibrationRun`.
+  std::unique_ptr<lariov::DBFolder> openCRTFolder
+    (std::string const& folder, std::string const& tag, bool& fallbackReported) const;
 
   /**
    * @brief Reads a full `table` from the database and process data with `func`.
