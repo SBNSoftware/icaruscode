@@ -153,6 +153,28 @@ namespace icarusDB {
   using SideCRTChannelToCalibrationMap
     = std::map<SideCRTMac5ToChannelPair, SideCRTGainToPedPair>;
   
+  /// Map of Top CRT (mac5, channel) light yield [pe/MeV].
+  using TopCRTChannelToLightYieldMap = std::map<SideCRTMac5ToChannelPair, double>;
+  
+  /// CRT front-end board timing constants (CRT timing database).
+  struct CRTFEBTimingInfo {
+    int subsystem = 0;     ///< 1 = Top CRT, 2 = Side CRT
+    int hwMac5 = -1;       ///< hardware mac5
+    int simMac5 = -1;      ///< simulation mac5 (from the channel mapping)
+    long cableDelay = 0;   ///< T0 cable delay added to the FEB time stamps [ns]
+    long resetDelay = -1;  ///< Global Trigger = T1 reset time stamp - resetDelay [ns]; negative: none
+    double timeOffset = 0.; ///< residual time offset added to the CRT hit time [ns]
+    long changeTime = 0;   ///< unix time [s] from which cableDelayAfter applies (0: none)
+    long cableDelayAfter = 0; ///< cable delay after changeTime, for changes within a run [ns]
+
+    /// Cable delay valid at the event unix time [s].
+    long CableDelay(long unixTime) const
+      { return (changeTime > 0 && unixTime >= changeTime)? cableDelayAfter: cableDelay; }
+  };
+  
+  /// Map of CRT FEB timing, by (subsystem, hardware mac5).
+  using CRTFEBTimingMap = std::map<std::pair<int, int>, CRTFEBTimingInfo>;
+  
   /// @}
   
   // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

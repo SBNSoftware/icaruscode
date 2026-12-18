@@ -17,6 +17,9 @@ ChannelMappingSQLite: {
     DBFileName:         "ChannelMapICARUS_20240318.db"
     CalibDBFileName:    "crt_gain_reco_data"
     Tag:                @local::ICARUS_Calibration_GlobalTags.crt_gain_reco_data
+    TimingDBFileName:   "crt_timing_data"   # CRT FEB cable/reset delays and time offsets
+    TimingTag:          @local::ICARUS_Calibration_GlobalTags.crt_timing_data
+    CRTCalibrationRun:  0   # CRT calibration of the run being processed (> 0: of that run, e.g. for simulation)
 }
 
 ################################################################################

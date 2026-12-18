@@ -1,3 +1,5 @@
+#include "topcrt_timecalibration_icarus.fcl"
+
 BEGIN_PROLOG
 
 standard_icarus_crtsimalg:
@@ -42,6 +44,73 @@ standard_icarus_crtsimalg:
   QRMS: 10.0
   QMax: 4080
 
+  # Top CRT (CERN modules): ADC = pedestal + gain * Npe with the per-channel pedestal and gain of
+  # the CRT gain database (crt_gain_reco_data), read through the IICARUSChannelMap service, i.e. the
+  # same calibration the hit reconstruction uses to convert ADC into PE; QRMS is scaled by
+  # gain/QSlope and QThresholdC is applied as (QThresholdC - QPed)/QSlope PE. Channels missing in
+  # the database use QPed/QSlope. Requires services.IICARUSChannelMap (icarus_detsim_services).
+  TopCRTUseDBCalibration: true
+  # Top CRT light yield per channel from the same database (column lightyield, PE per MeV deposited, average
+  # over the strip): replaces Q0, the GetLongAtten scale, the factor 1.5 of the bottom layer and
+  # TopCRTChannelLYScale. Requires a crt_gain_reco_data version (and tag) with that column; error if missing.
+  TopCRTUseDBLightYield: true
+  # Top CRT per-channel light yield scale, multiplying the expected PE before the Poisson
+  # fluctuation, used only without TopCRTUseDBLightYield: [ [ mac5, channel, scale ], ... ]; missing = 1.
+  TopCRTChannelLYScale: []
+
+  # Top CRT (CERN modules) light sharing between the two fibres of a strip, measured on Run3 data
+  # (roof, near-vertical muons; fit of the fibre asymmetry (q0-q1)/(q0+q1) and of the saturated fraction with
+  # uniform illumination, 1.5 PE fibre threshold and per-channel saturation, validated with the TPC crossing point). Replaces GetTransAtten: the fibre of channel 2k gets
+  # Normalisation*(1+a(u))/2, the other Normalisation*(1-a(u))/2; u = position across the strip [cm]
+  # along the world axis closest to the strip width (channel 2k on the + side, as in data);
+  # a antisymmetric, linear in |u| between the knots (independent of the distance from the SiPM in data).
+  # Normalisation: sum of the two fibre factors; <= 0 uses the position-dependent sum of GetTransAtten
+  # (pair total higher on the fibres, as in data), i.e. only the sharing between the fibres changes.
+  TopCRTTransverseSharing: {
+    Enable:    true
+    Positions:               [ 0.0, 1.5,   3.0,   4.5,   6.0,   7.5,   9.0,   10.5,  11.5  ]
+    AsymmetryChannels0to15:  [ 0.0, 0.266, 0.484, 0.574, 0.638, 0.674, 0.729, 0.788, 0.788 ]
+    AsymmetryChannels16to31: [ 0.0, 0.192, 0.296, 0.357, 0.431, 0.478, 0.519, 0.543, 0.624 ]
+    Normalisation: -1
+    # per-hit relative light fluctuation common to the two fibres [channels 0-15, 16-31] (Run3 fit). The layer-B
+    # value is weakly constrained: 0.05-0.15 give the same saturated fraction (energy-loss fluctuations dominate).
+    # Validated (Run3 roof, cos theta > 0.9) with the muon gun ABOVE the concrete overburden (secondaries
+    # included, as in CORSIKA productions), full readout and the longitudinal profile below: MC/data median
+    # non-saturated pair sum per strip A 0.994, B 1.009; fibre asymmetry RMS A 0.565 (data 0.555), B 0.403
+    # (0.396); adjacent strip > 3 PE A 0.041 (0.038), B 0.045 (0.050). Known limitation: saturated fraction
+    # A 0.195 (data 0.210), B 0.433 (0.387), both fibres saturated B 0.061 (0.041); the layer-B excess grows
+    # with the distance from the SiPM (the median does not), not reduced by LightSmearing or by scaling a(u).
+    LightSmearing: [ 0.29, 0.15 ]
+  }
+
+  # Top CRT (CERN modules) longitudinal light profile measured on Run3 data (roof, near-vertical muons,
+  # median fibre-pair sum without saturated pairs, TPC crossing point along the strip): light relative to
+  # the strip centre (ReferenceDistance) vs distance from the SiPM [cm]; replaces the shape of GetLongAtten
+  # (its value at ReferenceDistance sets the scale). Fit of the pair-sum spectra (non-saturated part + saturated
+  # fraction) in bins of the distance, with per-channel DB saturation, light smearing and a component of hits with
+  # extra light (secondaries); the median of non-saturated pairs alone is biased by saturation (flatter).
+  # Below 20 cm (distance resolution, strip end) held constant.
+  TopCRTLongitudinalProfile: {
+    Enable: true
+    ReferenceDistance: 92.0
+    Distances:                   [ 0.0,   20.0,  30.0,  44.0,  60.0,  76.0,  92.0, 108.0, 124.0, 140.0, 156.0, 172.0, 184.0 ]
+    RelativeLight10mmChannels: [ 1.083, 1.083, 1.053, 1.052, 1.036, 1.014, 1.0,  0.965, 0.919, 0.906, 0.889, 0.861, 0.780 ]
+    RelativeLight15mmChannels: [ 1.106, 1.106, 1.135, 1.101, 1.078, 1.022, 1.0,  0.995, 0.983, 0.972, 0.938, 0.922, 0.906 ]
+  }
+
+  # Top CRT (CERN modules) full front-end readout: a readout samples the charge of all 32 channels (track
+  # and hold), as in data: empty channels at pedestal + noise, signals below threshold (or arriving after the
+  # coincidence window) within TopCRTHoldWindow [ns, true time] of the triggering deposit are added. Without
+  # it the channels outside the readout are 0 ADC (asymmetry spikes at +-1, no small signals next to the hit).
+  # TopCRTPedestalRMS: zero-PE peak width of the Run3 single-PE fits (median over channels) [ADC].
+  TopCRTFullReadout: true
+  TopCRTPedestalRMS: 24.0
+  TopCRTHoldWindow:  50.0
+
+  # single-ended Side FEBs (mac5) with the SiPMs at the strip end opposite to the GDML default
+  # (data: South horizontal FEBs 80-85, read at the outer ends). Empty: GDML default everywhere.
+  SideFEBsWithSwappedReadout: []
+
   #ADC threshold (not DAC value used for discriminator)
   QThresholdC: 169 #1.5 p.e.
   QThresholdM: 379 #4.5 p.e.
@@ -61,6 +130,27 @@ standard_icarus_crtsimalg:
   LayerCoincidenceWindowC: 30.0 #module self coincidence
   LayerCoincidenceWindowM: 50.0 #inter layer coincidence
   LayerCoincidenceWindowD: 30.0 #module self coincidence
+
+  # Top CRT (CERN modules) time stamp from the front-end quadruple coincidence, as in the
+  # hardware: both fibres of a strip in the top layer AND both fibres of a strip in the bottom
+  # layer; the time is latched by the latest of the four signals (false: earliest channel).
+  # Not tuned to data (fibre propagation and walk of the simulation differ from data);
+  # superseded by TopCRTDataDrivenTiming when that is enabled.
+  TopCRTCoincidenceTime: false
+
+  # Top CRT (CERN modules) data-driven time stamp: true crossing time + data sector mask
+  # (TopCRTSectorTimingCorr) - data walk correction of the weakest of the four fibres + GlobalShift
+  # + gaussian smearing; the hit reconstruction with the same tables
+  # (icarus_topcrt_timecalibration_run3_mc) returns the true time, smeared.
+  # TimeSmear: Top CRT resolution after calibration in Run3 data (CRT - light residual 4.23 ns,
+  # light reference 0.98 ns from two independent PMT halves).
+  TopCRTDataDrivenTiming: {
+    Enable:          true
+    TimeWalkFaintestChannelEdges: @local::icarus_topcrt_timecalibration_run3.TimeWalkFaintestChannelEdges
+    WalkCorrection:  @local::icarus_topcrt_timecalibration_run3.WalkCorrection
+    GlobalShift:     @local::icarus_topcrt_timecalibration_run3.GlobalShift
+    TimeSmear:       4.1  # [ns]
+  }
 
   # Effective absorption length (for transverse response) [cm]
   # not used for now, but may be useful later for other attenuation modeling

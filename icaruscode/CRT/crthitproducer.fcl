@@ -1,3 +1,5 @@
+#include "topcrt_timecalibration_icarus.fcl"
+
 BEGIN_PROLOG
 
 standard_crthitrecoalg:
@@ -17,6 +19,19 @@ standard_crthitrecoalg:
     Data:                 true   # for data
     GlobalT0Offset:       0      # offset to be applied for MC only, 0 for data.
     CSVFile:              "data.csv" # dump time difference between both end readouts.
+    # Top CRT residual time calibration (walk vs faintest channel PE, FEB offsets), Run3 tables
+    TopCRTTimeCalibration: @local::icarus_topcrt_timecalibration_run3
+    # South wall: per-FEB delay from the distance of the hit to the readout end (goes with the Dec 2026
+    # South FEB_delay_side of crt_decoderdefs_icarus.fcl); FEBs 80-85 read at the outer end.
+    SouthTimeCorrection: {
+      Enable:          true
+      PropDelay:       0.066   # effective [ns/cm], data
+      FEBsWithSwappedReadout: [ 80, 81, 82, 83, 84, 85 ]  # SiPMs at the outer end, opposite to the GDML default
+      ModuleOffsets:   [ [113, 2.4], [114, -2.4], [115, -8.6] ]
+    }
+    # Side CRT Global Trigger from the Side T1 resets (N. Vardy, reset delays in the CRT timing database);
+    # off: Side hits use the Top CRT GT
+    SideGlobalTrigger: { Enable: false }
 
 }
 

@@ -1,0 +1,31 @@
+# Top CRT residual time calibration for CRTHitRecoAlg (MakeTopHit). Applied to data only, unless
+# ApplyToSimulation is set: then on simulation only the walk and GlobalShift are applied (FEB and
+# channel offsets are properties of the hardware); see icarus_topcrt_timecalibration_run3_mc.
+# Correction added to the Top CRT hit time on top of the sector mask TopCRTSectorTimingCorr (TopCRTTimingTables.h):
+#   dt = WalkCorrection[bin(ln q_min)] + FEB offset (CRT timing database) (+ ChannelOffsets[mac5*32+ch]) - GlobalShift   [ns]
+# q_min = smallest calibrated PE among the 4 fibres (channels 2*maxx, 2*maxx+1, 2*maxz, 2*maxz+1) of the
+# two hit strips, clipped at 0.3 PE.
+# Derived from Run3 (runs 11806-12037, BNB Majority Supplemental stage1, v10_06_00_04p03),
+# 28237068 Top CRT hits with a PMT light reference (fastest-path OpHit time along the CRT-tagged track).
+# Sigma of the CRT - light residual: 5.12 ns (production) -> 4.20 ns.
+# GlobalShift keeps the median correction at zero (absolute Top CRT time scale unchanged).
+
+BEGIN_PROLOG
+
+icarus_topcrt_timecalibration_run3: {
+  Enable: true
+  TimeWalkFaintestChannelEdges: [ -5, 0.405465, 0.693147, 0.916291, 1.098612, 1.252763, 1.386294, 1.609438, 1.791759, 1.94591, 2.140066, 2.302585, 2.484907, 2.70805, 2.944439, 3.178054, 3.555348, 10 ]
+  WalkCorrection:  [ -7.713, -8.649, -7.522, -6.054, -4.928, -3.776, -2.562, -1.339, -0.439, 0.402, 1.178, 1.855, 2.614, 3.467, 4.323, 5.310, 6.677 ]  # [ns]
+  # per-FEB offsets: timeoffset column of the CRT timing database (crt_timing_data)
+  ChannelOffsets: []  # [ mac5*32+channel, offset (ns) ]; not used (gain 0.06 ns, less stable in time)
+  GlobalShift: -0.089  # [ns]
+}
+
+# Same walk correction on simulation, matching the data-driven Top CRT timing of the CRT
+# simulation (CRTDetSimAlg TopCRTDataDrivenTiming, same tables); FEB offsets are ignored there.
+# The walk charge uses the database ADC to PE calibration, as in data: the CRT simulation converts PE
+# into ADC counts with the same database pedestals and gains (Top CRT).
+icarus_topcrt_timecalibration_run3_mc: @local::icarus_topcrt_timecalibration_run3
+icarus_topcrt_timecalibration_run3_mc.ApplyToSimulation: true
+
+END_PROLOG
