@@ -1,4 +1,7 @@
+#include "channelmapping_icarus.fcl"
 #include "detsim_2d_icarus_refactored.fcl"
+
+services.IICARUSChannelMap: @local::icarus_channelmappinggservice  # from channelmapping_icarus.fcl
 
 physics.producers.daq: @local::icarus_simwire_wirecell_shifted_overlay
 
@@ -7,4 +10,8 @@ physics.producers.opdaq: @local::icarus_simpmt_nonoise
 physics.producers.opdaq.ApplyTimingDelays:        true
 physics.producers.opdaq.UseGainDatabase:          true
 physics.producers.opdaq.UseChannelStatusDatabase: true
+
+# use hardware database for whatever we can:
+physics.producers.pmtlvdsgatesinit.ChannelPairing: @erase  # trigger simulation
+physics.producers.pmtlvdsgatesinit.UseLVDSHWDB:     true   #
 

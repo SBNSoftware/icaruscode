@@ -11,12 +11,15 @@
 #include "icaruscode/PMT/Trigger/Utilities/TrackedOpticalTriggerGate.h"
 #include "icaruscode/PMT/Trigger/Utilities/OpDetWaveformMetaMatcher.h"
 #include "icaruscode/PMT/Trigger/Algorithms/TriggerTypes.h" // ADCCounts_t
+#include "icaruscode/PMT/Trigger/Algorithms/LVDSbitMaps.h"
+#include "icaruscode/Decode/ChannelMapping/IICARUSChannelMap.h"
+#include "icaruscode/Decode/ChannelMapping/IICARUSChannelMapProvider.h"
+#include "icaruscode/Utilities/CacheCounter.h" // util::CacheGuard
 #include "icaruscode/IcarusObj/OpDetWaveformMeta.h" // sbn::OpDetWaveformMeta
 #include "sbnobj/ICARUS/PMT/Trigger/Data/OpticalTriggerGate.h"
 
 // LArSoft libraries
 #include "larcore/Geometry/WireReadout.h"
-#include "larcore/CoreUtils/ServiceUtil.h" // lar::providerFrom()
 #include "lardataalg/Utilities/MultipleChoiceSelection.h"
 #include "larcorealg/Geometry/WireReadoutGeom.h"
 #include "larcorealg/CoreUtils/StdUtils.h" // util::to_string()
@@ -35,6 +38,7 @@
 #include "messagefacility/MessageLogger/MessageLogger.h"
 #include "fhiclcpp/types/OptionalAtom.h"
 #include "fhiclcpp/types/Atom.h"
+#include "fhiclcpp/types/OptionalSequence.h"
 #include "fhiclcpp/types/Sequence.h"
 #include "cetlib_except/exception.h"
 
@@ -103,6 +107,14 @@ namespace icarus::trigger { class LVDSgates; }
  *   itself.
  * 
  * 
+ * Required services
+ * ==================
+ * 
+ *  * `geo::WireReadoutGeom` for validation of the PMT pairing.
+ *  * `icarusDB::IICARUSChannelMap` (if `UseLVDSHWDB` is set) to extract PMT
+ *    pairing from the database.
+ * 
+ * 
  * Configuration parameters
  * =========================
  * 
@@ -130,13 +142,17 @@ namespace icarus::trigger { class LVDSgates; }
  *     `[ 200, "pmtthr:config" ]`, which will turn into `"pmtfixedthr:200"` and
  *     `"pmtthr:config"`; or a label-only one: `[ 200, "pmtthr" ]`, which will
  *     turn into `"pmtfixedthr:200"` and `"pmtthr"`.
- * * `ChannelPairing` (list of integral number lists): channels to combine;
- *     each element of this list is itself a list of optical detector channel
- *     numbers. The channels within each group are combined according to
+ * * `ChannelPairing` (list of integral number lists, optional): channels to
+ *     combine; each element of this list is itself a list of optical detector
+ *     channel numbers. The channels within each group are combined according to
  *     `CombinationMode`, resulting in a single combined gate associated to
  *     all the channels in the group.
  *     All optical detector channels *must* appear in the configuration, and
  *     each channel can be combined only in one group. Groups must not be empty.
+ *     If not specified, the database should be used (`UseLVDSHWDB`).
+ * * `UseLVDSHWDB` (flag, default: `true`): use the hardware database to
+ *     discover PMT pairing into LVDS bits. If set to `false`, pairing must be
+ *     explicitly configured in `ChannelPairing`.
  * * `IgnoreChannels` (list of integral numbers, optional): ID of the optical
  *     detector channels to skip.
  * * `CombinationMode` (either: `"disable"`, `"input1"`, `"input2"`, `"AND"`
@@ -203,10 +219,16 @@ class icarus::trigger::LVDSgates: public art::EDProducer {
         ("thresholds to consider (full tag or instance name of TriggerGatesTag)")
       };
     
-    fhicl::Sequence<fhicl::Sequence<raw::Channel_t>> ChannelPairing {
+    fhicl::OptionalSequence<fhicl::Sequence<raw::Channel_t>> ChannelPairing {
       Name("ChannelPairing"),
       Comment
         ("grouping of optical detector channels (e.g.: [ [ 0, 2 ], [ 4, 6 ], [ 8 ], ... ])")
+      };
+
+    fhicl::Atom<bool> UseLVDSHWDB {
+      Name("UseLVDSHWDB"),
+      Comment("read optical detector channel groups from the hardware database"),
+      true
       };
 
     fhicl::Sequence<raw::Channel_t> IgnoreChannels {
@@ -268,6 +290,9 @@ class icarus::trigger::LVDSgates: public art::EDProducer {
   
   // --- BEGIN Framework hooks -------------------------------------------------
   
+  /// Reload the PMT mapping into LVDS bits if needed.
+  virtual void beginRun(art::Run& run) override;
+  
   /// Fills the plots. Also extracts the information to fill them with.
   virtual void produce(art::Event& event) override;
   
@@ -296,19 +321,34 @@ class icarus::trigger::LVDSgates: public art::EDProducer {
   /// ADC thresholds to read, and the input tag connected to their data.
   std::map<std::string, SourceInfo_t> fADCthresholds;
   
-  /// Pairing of optical detector channels.
-  std::vector<std::vector<raw::Channel_t>> fChannelPairing;
-  ComboMode fComboMode; ///< The operation used to combinate channels.
+  /// Whether to learn PMT pairs from hardware database.
+  bool const fUseLVDSHWDB;
+  
+  ComboMode const fComboMode; ///< The operation used to combinate channels.
 
   std::vector<raw::Channel_t> fIgnoreChannels;
   
   /// Whether to produce gate/waveform associations.
-  bool fProduceWaveformAssns;
+  bool const fProduceWaveformAssns;
   
-  std::string fLogCategory; ///< Message facility stream category for output.
+  /// Message facility stream category for output.
+  std::string const fLogCategory;
   
   // --- END Configuration variables -------------------------------------------
   
+  
+  // --- BEGIN Caches ----------------------------------------------------------
+  
+  /// PMT channel mapping service provider.
+  icarusDB::IICARUSChannelMapProvider const* fChannelMap = nullptr;
+
+  ///< Tracks the cache of `IICARUSChannelMapProvider`.
+  util::CacheGuard fChannelMapCacheGuard;
+
+  /// Pairing of optical detector channels.
+  std::vector<std::vector<raw::Channel_t>> fChannelPairing;
+  
+  // --- END Caches ------------------------------------------------------------
   
   /// Completely processes the data for the specified threshold.
   void produceThreshold(
@@ -372,6 +412,10 @@ class icarus::trigger::LVDSgates: public art::EDProducer {
   // --- END -- Checks ---------------------------------------------------------
   
   
+  /// Dumps the current PMT pair settings to the `out` stream.
+  template <typename Stream>
+  void dumpChannelPairs(Stream&& out, std::string const& indent = "") const;
+  
   /// Adds the associated waveforms into the map.
   static void UpdateWaveformMap(
     icarus::trigger::OpDetWaveformMetaDataProductMap_t& map,
@@ -403,11 +447,13 @@ icarus::trigger::LVDSgates::LVDSgates
   (Parameters const& config)
   : art::EDProducer(config)
   // configuration
-  , fChannelPairing(config().ChannelPairing())
+  , fUseLVDSHWDB(config().UseLVDSHWDB())
   , fComboMode(config().getCombinationMode())
   , fIgnoreChannels(config().IgnoreChannels())
   , fProduceWaveformAssns(config().ProduceWaveformAssns())
   , fLogCategory(config().LogCategory())
+  // caches
+  , fChannelMapCacheGuard("PMT") // track the PMT cache only
 {
   //
   // more complex parameter parsing
@@ -419,19 +465,44 @@ icarus::trigger::LVDSgates::LVDSgates
       = { inputTag, makeOutputInstanceName(inputTag, discrModuleTag) };
   } // for all thresholds
   
-  //
-  // configuration validation
-  //
-  unsigned int nConfiguredChannels = checkPairings();
-
+  if (fUseLVDSHWDB) {
+    if (config().ChannelPairing()) {
+      throw art::Exception(art::errors::Configuration)
+        << "Conflicting settings of '" << config().UseLVDSHWDB.name()
+        << "' (set) and '" << config().ChannelPairing.name() << "' (specified).";
+    }
+    
+    fChannelMap = art::ServiceHandle<icarusDB::IICARUSChannelMap const>().get();
+    fChannelMapCacheGuard.setCache(*fChannelMap);
+    
+    // reloaded on every new run: see `beginRun()`
+  }
+  else {
+    if (!config().ChannelPairing()) {
+      throw art::Exception(art::errors::Configuration)
+        << "Optical detector groups must be either read from database ('"
+        << config().UseLVDSHWDB.name() << "') or coded in the configuration ('"
+        << config().ChannelPairing.name() << "').";
+    }
+    fChannelPairing = config().ChannelPairing().value();
+    mf::LogDebug log(fLogCategory);
+    log << "LVDS PMT pairs from configuration:\n";
+    dumpChannelPairs(log, "  ");
+    checkPairings();
+  }
+  
   //
   // configuration report (short)
   //
   {
     mf::LogInfo log(fLogCategory);
-    log << nConfiguredChannels
-      << " optical channels configured to be combined into "
-      << fChannelPairing.size() << " LVDS outputs.";
+    if (fUseLVDSHWDB) {
+      log << "Optical channels will be paired according to hardware database";
+    }
+    else {
+      log << "Optical channels configured to be combined into "
+        << fChannelPairing.size() << " LVDS outputs.";
+    }
     log << "\nIgnored " << fIgnoreChannels.size() << " channels.";
     log << "\nConfigured " << fADCthresholds.size() << " thresholds (ADC):";
     for (auto const& [ threshold, srcInfo ]: fADCthresholds) {
@@ -467,6 +538,26 @@ icarus::trigger::LVDSgates::LVDSgates
   
   
 } // icarus::trigger::LVDSgates::LVDSgates()
+
+
+//------------------------------------------------------------------------------
+void icarus::trigger::LVDSgates::beginRun(art::Run& run) {
+
+  // refresh the LVDS bit map
+  if (fUseLVDSHWDB && fChannelMapCacheGuard.update()) {
+    
+    fChannelPairing = icarus::trigger::LVDSbitMaps(*fChannelMap).channelPairs();
+    
+    mf::LogDebug log(fLogCategory);
+    log << "Updated LVDS PMT pairs from hardware database for run " << run.run()
+      << ":\n";
+    dumpChannelPairs(log, "  ");
+    
+    checkPairings();
+    
+  }
+
+} // icarus::trigger::LVDSgates::beginRun()
 
 
 //------------------------------------------------------------------------------
@@ -827,6 +918,20 @@ void icarus::trigger::LVDSgates::checkInput
     << "LVDSgates[" << moduleDescription().moduleLabel() << "]: input checked.";
   
 } // icarus::trigger::LVDSgates::checkInput()
+
+
+//------------------------------------------------------------------------------
+template <typename Stream>
+void icarus::trigger::LVDSgates::dumpChannelPairs
+  (Stream&& out, std::string const& indent /* = "" */) const
+{
+  out << fChannelPairing.size() << " optical detector groups configured:";
+  for (std::vector<raw::Channel_t> const& PMTs: fChannelPairing) {
+    out << "\n - {";
+    for (raw::Channel_t const channel: PMTs) out << " " << channel;
+    out << " }";
+  } // for
+} // icarus::trigger::LVDSgates::dumpChannelPairs()
 
 
 //------------------------------------------------------------------------------
