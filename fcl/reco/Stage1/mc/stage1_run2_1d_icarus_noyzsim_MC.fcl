@@ -1,0 +1,8 @@
+
+#include "stage1_run2_1d_icarus_MC.fcl"
+
+## Removing the YZ simulation -- using correct data products
+services.BackTrackerService.BackTracker.SimChannelModuleLabel: "daq:simpleSC"
+physics.analyzers.caloskimE.SimChannelproducer: "daq:simpleSC"
+physics.analyzers.caloskimW.SimChannelproducer: "daq:simpleSC"
+physics.producers.mcreco.SimChannelLabel: "shifted"
