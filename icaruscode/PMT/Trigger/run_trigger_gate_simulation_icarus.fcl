@@ -226,6 +226,7 @@ physics: {
 
       # use the standard ICARUS pairing
       ChannelPairing: @local::icarus_trigger_channel_pairings
+      UseLVDSHWDB:    false
 
       IgnoreChannels: @local::icarus_trigger_channel_ignore
 
@@ -272,6 +273,7 @@ physics: {
 
       # use the standard ICARUS pairing
       ChannelPairing: @local::icarus_trigger_channel_pairings
+      UseLVDSHWDB:    false
 
       IgnoreChannels: @local::icarus_trigger_channel_ignore
 
@@ -599,5 +601,10 @@ outputs: {
 #
 # physics.producers.lvdsgatesAND.ChannelPairing: @local::icarus_trigger_channel_pairings
 # physics.producers.lvdsgatesOR.ChannelPairing: @local::icarus_trigger_channel_pairings
+#
+# In addition, the hardware database must be explicitly disabled: `UseLVDSHWDB: false`.
+# When emulating trigger in data or in contexts where the simulated event
+# has a specified time (e.g. data overlay), use pairing from database instead
+# (`UseLVDSHWDB: true`) instead.
 
 # ------------------------------------------------------------------------------

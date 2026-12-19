@@ -285,6 +285,7 @@ icarus_lvdsgates: {
 
   # use the standard ICARUS pairing
   ChannelPairing: @local::icarus_trigger_channel_pairings
+  UseLVDSHWDB:    false
 
   # ignore these problem channels (high noise/not turned on)
   IgnoreChannels: @local::icarus_trigger_channel_ignore

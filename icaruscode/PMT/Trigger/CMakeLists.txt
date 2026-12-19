@@ -62,8 +62,23 @@ cet_build_plugin(DumpTriggerGateData art::module LIBRARIES PRIVATE ${MODULE_LIBR
 cet_build_plugin(DynamicTriggerGateBuilderTool art::tool LIBRARIES PRIVATE ${TOOL_LIBRARIES})
 cet_build_plugin(ExtractEnergyDepositionSummary art::module LIBRARIES PRIVATE ${MODULE_LIBRARIES})
 cet_build_plugin(FixedTriggerGateBuilderTool art::tool LIBRARIES PRIVATE ${TOOL_LIBRARIES})
-cet_build_plugin(LVDSgates art::module LIBRARIES PRIVATE ${MODULE_LIBRARIES})
 
+cet_build_plugin(LVDSgates art::module
+  LIBRARIES PRIVATE
+    icaruscode::PMT_Trigger_Utilities
+    icaruscode::PMT_Trigger_Algorithms
+    icaruscode::Decode_ChannelMapping
+    icaruscode::Utilities
+    icaruscode::IcarusObj
+    sbnobj::ICARUS_PMT_Trigger_Data
+    larcore::WireReadout
+    lardataalg::headers
+    larcorealg::Geometry
+    larcorealg::CoreUtils
+    lardataobj::RawData
+    art::Framework_Services_Registry
+    messagefacility::MF_MessageLogger
+  )
 
 cet_build_plugin(WriteBeamGateInfo art::module LIBRARIES PRIVATE
   lardataobj::Simulation
