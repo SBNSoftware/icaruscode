@@ -462,5 +462,6 @@ icarus_stage1_producers.SBNShowerGausCryoW.ShowerFinderTools[3].ApplyLifetimeCor
 
 # Set supera input fcl files
 icarus_stage1_analyzers.superaMC.supera_params: "supera_icarus_MC_all_cryo_PMT_CRT_v10.fcl"
+icarus_stage1_analyzers.superaMPVMPR.supera_params: "supera_icarus_MC_MPVMPR_cryoE_PMT_CRT_yz.fcl"
 
 END_PROLOG
