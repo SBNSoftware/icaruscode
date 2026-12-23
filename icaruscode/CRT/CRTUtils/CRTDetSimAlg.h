@@ -20,6 +20,7 @@
 #include "CLHEP/Random/RandFlat.h"
 #include "CLHEP/Random/RandGauss.h"
 #include "CLHEP/Random/RandPoisson.h"
+#include "CLHEP/Random/RandExponential.h"
 
 //C++ includes
 #include <cmath>
@@ -36,6 +37,8 @@
 //CRT includes
 #include "sbnobj/ICARUS/CRT/CRTData.hh"
 #include "icaruscode/CRT/CRTUtils/CRTCommonUtils.h"
+#include "icaruscode/CRT/CRTUtils/TopCRTTimingTables.h"
+#include "icaruscode/Decode/ChannelMapping/IICARUSChannelMap.h"
 
 using std::vector;
 using std::pair;
@@ -63,6 +66,7 @@ struct Tagger {
     set<int> layerid; //keep track of layers hit accross whole event window
     map<int,int> chanlayer; //map chan # to layer
     vector<pair<ChanData,AuxDetIDE>> data; //time and charge info for each channel > thresh
+    vector<pair<ChanData,AuxDetIDE>> subthr; // This is for other activity that does not trigger the event but it is integrated in the readout of the CRT window
 };//Tagger
 
 
@@ -115,6 +119,42 @@ class icarus::crt::CRTDetSimAlg {
     double fLayerCoincidenceWindowC;  //!< Time window for two layer coincidence in a CERN module [ns]
     double fLayerCoincidenceWindowM;  //!< Time window for two layer coincidence between MINOS modules [ns]
     double fLayerCoincidenceWindowD;  //!< Time window for two layer coincidence in a DC module [ns]
+    bool   fTopCRTCoincidenceTime;  //!< Top CRT time stamp from the quadruple coincidence (latest of the 4 fibres)
+    /// Top CRT data-driven time stamp: true time + sector mask - walk (same tables as the reconstruction) + smearing.
+    bool   fTopDDTiming = false;
+    /// Top CRT full readout: all 32 channels sampled (pedestal + noise, plus charge within the hold window).
+    bool   fTopFullReadout = false;
+    std::set<int> fSideFEBsWithSwappedReadout;  //!< single-ended Side FEBs (mac5) with the SiPMs at the strip end opposite to the GDML default
+    double fTopPedRMS = 0.;          //!< pedestal (zero-PE) width [ADC]
+    double fTopHoldWindow = 50.;     //!< charge integration window around the triggering deposit [ns]
+    vector<double> fTopDDWalkEdges;  //!< walk bin edges in ln(faintest channel PE)
+    vector<double> fTopDDWalkCorr;   //!< walk correction per bin [ns]
+    double fTopDDGlobalShift = 0.;   //!< global shift of the walk table [ns]
+    double fTopDDTimeSmear = 0.;     //!< gaussian time resolution [ns]
+    vector<double> fTopDDTailQminEdges;  //!< late tail: faintest-fibre charge bin edges [PE]; none = no tail
+    vector<double> fTopDDTailTau;        //!< late tail mean [ns] per (q_min bin, distance index 0-7), row-major
+    vector<double> fTopDDTailMedian;     //!< median of smearing + tail per cell, subtracted (walk table is a median)
+    /// Top CRT ADC response with the per-channel pedestal and gain of the CRT database (as the reconstruction).
+    bool   fTopUseDBCalib = true;
+    double fQThresholdPEC = 0.;  //!< CERN threshold in PE: (QThresholdC - QPed) / QSlope
+    icarusDB::IICARUSChannelMap const* fChannelMap = nullptr;
+    mutable set<int> fTopNoDBCalibMacs;  //!< FEBs reported missing from the database
+    map<pair<int,int>, double> fTopLYScale;  //!< Top CRT light yield scale per (mac5, channel); default 1
+    /// Top CRT light yield per channel from the CRT database [PE/MeV], replacing Q0 and `TopCRTChannelLYScale`.
+    bool   fTopUseDBLY = false;
+    double fTopTransMean = 1.;            //!< average over the strip width of the sum of the fibre factors
+    double fTopLongMean[2] = {1., 1.};    //!< average over the strip length of the longitudinal profile
+    /// Top CRT data-driven light sharing between the two fibres of a strip, replacing GetTransAtten().
+    bool   fTopTransShare = false;
+    vector<double> fTopTSPos;    //!< |u| knots [cm]
+    vector<double> fTopTSAsym[2];  //!< a(|u|) at the knots, channels 0-15 and 16-31
+    /// Top CRT data-driven longitudinal light profile (relative to the strip centre), per layer.
+    bool   fTopLongProf = false;
+    vector<double> fTopLPDist;
+    vector<double> fTopLPRel[2];
+    double fTopLPRefDist = 0.92;  //!< [m] distance of the reference (relative light 1)
+    double fTopLightSmear[2] = {0., 0.};  //!< per-hit relative light smearing, channels 0-15 / 16-31
+    double fTopTSNorm = 1.;      //!< sum of the two fibre factors; <= 0: sum of GetTransAtten() (position dependent)
     bool   fUseEdep;  //!< Use the true G4 energy deposited, assume mip if false.
     double fDeadTime; //!< Dead Time inherent in the front-end electronics
     double fBiasTime; //!< Hard cut off for follow-up hits after primary trigger to bias ADC level
@@ -139,7 +179,7 @@ class icarus::crt::CRTDetSimAlg {
     map<uint8_t, Tagger> fTaggers;
 
     pair<double,double> GetTransAtten(const double pos); //only applies to CERN modules
-    double GetLongAtten(const double dist); //MINOS model applied to all modules for now
+    double GetLongAtten(const double dist) const; //MINOS model applied to all modules for now
 
     /**
      * Get the channel trigger time relative to the start of the MC event.
@@ -154,9 +194,31 @@ class icarus::crt::CRTDetSimAlg {
     uint64_t GetChannelTriggerTicks(detinfo::ElecClock& clock,
                                   double t0, float npeMean, float r);
 
+    /// Top CRT time stamp from the FEB quadruple coincidence; `tfallback` if a layer has no strip with both fibres.
+    uint64_t TopCoincidenceTime(const vector<ChanData>& data, const map<int,int>& chanlayer,
+                                uint64_t tfallback) const;
+
+    /// Top CRT data-driven time stamp (strips with max PE per layer, as the reconstruction); `tfallback` if none.
+    uint64_t TopDataDrivenTime(int mac5, const vector<ChanData>& data, const vector<AuxDetIDE>& ides,
+                               uint64_t tfallback);
+
+    /// Top CRT channel ADC calibration { pedestal [ADC], gain [ADC/PE] }: database or nominal.
+    pair<double,double> TopChannelCalib(int mac5, int channel) const;
+    /// Top CRT data-driven fibre factors { channel 2k, channel 2k+1 } at position `u` across the strip.
+    pair<double,double> TopTransverseSharing(double u, int strip) const;
+    /// Top CRT channel light yield scale (1 if not configured).
+    double TopChannelLYScale(int mac5, int channel) const;
+    /// Top CRT channel light yield from the database [PE/MeV]; throws if missing.
+    double TopChannelLightYield(int mac5, int channel) const;
+    /// Top CRT longitudinal light profile at `dist` [m] from the SiPM (group 0: channels 0-15, 1: 16-31).
+    double TopLongProfile(double dist, int group) const;
+
     CRTData  FillCRTData(uint8_t mac, uint32_t entry, uint64_t t0, uint64_t ts1, uint16_t adc[32]);
     ChanData FillChanData(int channel, uint16_t adc, uint64_t ts);
     void FillAdcArr(const vector<ChanData>& data, uint16_t arr[32]);
+    /// Top CRT full readout (`fTopFullReadout`): ADC of the 32 channels of a CERN module readout.
+    void FillTopAdcArr(int mac5, const vector<ChanData>& data, const vector<AuxDetIDE>& ides,
+                       Tagger const& tagger, uint16_t arr[64]);
 };
 
 #endif

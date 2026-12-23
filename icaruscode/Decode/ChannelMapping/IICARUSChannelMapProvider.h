@@ -160,6 +160,19 @@ class icarusDB::IICARUSChannelMapProvider: public util::CacheCounter {
   virtual std::pair<double, double> getSideCRTCalibrationMap
     (int mac5, int chan) const = 0;
   
+  /// Returns the light yield of a Top CRT channel [pe per MeV
+  /// deposited in the strip, average over the strip], negative if not available.
+  virtual double getTopCRTLightYield(int /* mac5 */, int /* chan */) const
+    { return -1.0; }
+  
+  /// Returns the timing constants of a CRT FEB (subsystem 1 Top, 2 Side; hardware mac5), `nullptr` if missing.
+  virtual CRTFEBTimingInfo const* getCRTFEBTiming(int /* subsystem */, int /* hwMac5 */) const
+    { return nullptr; }
+  
+  /// Returns the timing constants of a CRT FEB from its simulation mac5, `nullptr` if missing.
+  virtual CRTFEBTimingInfo const* getCRTFEBTimingBySimMac(int /* simMac5 */) const
+    { return nullptr; }
+  
   /// @}
   /// --- END ----- CRT information --------------------------------------------
 

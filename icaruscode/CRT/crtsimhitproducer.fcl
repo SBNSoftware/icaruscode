@@ -1,3 +1,5 @@
+#include "topcrt_timecalibration_icarus.fcl"
+
 BEGIN_PROLOG
 
 standard_crtsimhitrecoalg:
@@ -17,6 +19,9 @@ standard_crtsimhitrecoalg:
     Data:                 false  # for data
     GlobalT0Offset:       1.6e6         # offset to be applied to simulated CRT Hit times to ensure times are centered around 0. [ns]
     CSVFile:              "data.csv" # dump time difference between both end readouts.  			   
+    # Top CRT walk correction matching the data-driven timing of the simulation (old MC: { Enable: false })
+    TopCRTTimeCalibration: @local::icarus_topcrt_timecalibration_run3_mc
+    SouthTimeCorrection: { Enable: false }  # data only
 }
 
 standard_crtsimhitproducer:

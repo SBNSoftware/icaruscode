@@ -17,6 +17,7 @@
 #include "fhiclcpp/types/Atom.h"
 
 // C++ standard libraries
+#include <memory>
 #include <set>
 #include <string>
 
@@ -31,6 +32,8 @@ namespace icarusDB { class ChannelMapSQLite; };
  * (`icarusDB::IICARUSChannelMap`).
  * 
  */
+namespace lariov { class DBFolder; }
+
 class icarusDB::ChannelMapSQLite
   : public IChannelMapping, private icarus::ns::util::mfLoggingClass
 {
@@ -57,6 +60,27 @@ class icarusDB::ChannelMapSQLite
     fhicl::Atom<std::string> Tag {
       Name{ "Tag" },
       Comment{ "tag/version of the database to load" }
+      };
+    
+    fhicl::Atom<std::string> TimingDBFileName {
+      Name{ "TimingDBFileName" },
+      Comment{ "name of the CRT timing database SQLite file (empty: not used)" },
+      ""
+      };
+    
+    fhicl::Atom<std::string> TimingTag {
+      Name{ "TimingTag" },
+      Comment{ "tag/version of the CRT timing database" },
+      ""
+      };
+    
+    fhicl::Atom<int> CRTCalibrationRun {
+      Name{ "CRTCalibrationRun" },
+      Comment{
+        "run selecting the CRT calibration in the database (0: run from the file;"
+        " runs before the first interval of validity use the last one)"
+        },
+      0 // default
       };
     
     fhicl::Atom<std::string> LogCategory {
@@ -87,6 +111,20 @@ class icarusDB::ChannelMapSQLite
    */
   virtual bool SelectPeriod(RunPeriod period) override;
   
+  /**
+   * @brief   Selects the run for the CRT calibration database.
+   * @param   run the run being processed
+   * @return  whether the CRT calibration must be read again
+   * 
+   * The CRT calibration (`BuildSideCRTCalibrationMap()`,
+   * `BuildTopCRTLightYieldMap()`) is read from the interval of validity of
+   * `run` (database begin time `1'000'000'000 + run`, as the other ICARUS
+   * calibration databases), unless a run is forced by the `CRTCalibrationRun`
+   * configuration parameter. Runs before the first interval of the tag use
+   * the last interval of the tag, with a warning.
+   */
+  virtual bool SelectCRTCalibrationRun(int run) override;
+  
   
   /// Fill mapping between TPC Fragment IDs and the related crate and readout
   /// information.
@@ -116,6 +154,14 @@ class icarusDB::ChannelMapSQLite
   virtual int BuildSideCRTCalibrationMap(SideCRTChannelToCalibrationMap&) const
     override;
   
+  /// Fill Top CRT light yields (column `lightyield` of the CRT calibration
+  /// database, PE/MeV; the map is left empty if the column is not present).
+  virtual int BuildTopCRTLightYieldMap(TopCRTChannelToLightYieldMap&) const
+    override;
+  
+  /// Fill CRT FEB timing (CRT timing database, same run as the CRT calibration).
+  virtual int BuildCRTFEBTimingMap(CRTFEBTimingMap&) const override;
+  
   
     private:
 
@@ -140,6 +186,9 @@ class icarusDB::ChannelMapSQLite
   std::string const fDBFileName;      ///< File name of our SQLite database.
   std::string const fCalibDBFileName; ///< File name of our side CRT calibration SQLite database.
   std::string const fTag;             ///< Tag for conditioned database.
+  std::string const fTimingDBFileName; ///< File name of the CRT timing SQLite database (empty: none).
+  std::string const fTimingTag;       ///< Tag of the CRT timing database.
+  int const fCRTCalibrationRunConfig; ///< Run forced for the CRT calibration (0: none).
   
   std::string const fLogCategory;     ///< Message facility category name.
   
@@ -147,6 +196,22 @@ class icarusDB::ChannelMapSQLite
 
   /// The set of tables being served. Chosen by `SelectRun()`.
   TableNames_t const* fCurrentTable = nullptr;
+  
+  /// Run of the CRT calibration (0: none selected yet, last interval of the tag).
+  int fCRTCalibrationRun = 0;
+  
+  /// Whether the fallback to the last interval of the tag was already reported.
+  mutable bool fCRTCalibrationFallbackReported = false;
+  
+  /// Opens the CRT calibration database at the interval of `fCRTCalibrationRun`.
+  std::unique_ptr<lariov::DBFolder> openCRTCalibration() const;
+  
+  /// Whether the fallback to the last interval of the CRT timing tag was already reported.
+  mutable bool fCRTTimingFallbackReported = false;
+  
+  /// Opens a CRT database folder at the interval of `fCRTCalibrationRun`.
+  std::unique_ptr<lariov::DBFolder> openCRTFolder
+    (std::string const& folder, std::string const& tag, bool& fallbackReported) const;
 
   /**
    * @brief Reads a full `table` from the database and process data with `func`.

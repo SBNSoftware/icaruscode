@@ -66,7 +66,7 @@ icarus::crt::CRTMatches icarus::crt::CRTHitmatched(
     double distance =
       (flashpos - geo::Point_t{crtHit->x_pos, crtHit->y_pos, crtHit->z_pos})
       .R();
-    if (abs(tof) >= interval) continue;
+    if (std::abs(tof) >= interval) continue;
     if (tof < 0) {
       if (MatchBottomCRT && crtHit->plane > 49) 
 	bottomen++;
