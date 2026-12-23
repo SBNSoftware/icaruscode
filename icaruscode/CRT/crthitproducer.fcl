@@ -11,7 +11,7 @@ standard_crthitrecoalg:
     topPed:               160    # Dummy value for Top CRT Pedestal [ADC]
     SiPMtoFEBdelay:        12     # Delay correction for signal propagation from SiPM to FEB, measured value is 11.6 [ns]
     UseReadoutWindow:     false  # Only reconstruct hits within readout window
-    PropDelay:            0.062 # group velocity in WLS fiber [ns/cm]
+    PropDelay:            0.065 # group velocity in WLS fiber [ns/cm]; measurement on data agrees with 0.065 instead of 0.062 previously used
     PEThresh:             7.5    # PE threshold above which charge amplitudes used
     CoinWindow:           150    # time window for finding side CRT trigger coincidences [ns]
     CrtWindow:            3e6    # time window for looking data within trigger timestamp [ns]
@@ -32,6 +32,10 @@ standard_crthitrecoalg:
     # Side CRT Global Trigger from the Side T1 resets (N. Vardy, reset delays in the CRT timing database);
     # off: Side hits use the Top CRT GT
     SideGlobalTrigger: { Enable: false }
+    # data only: global offset [ns] added to all CRT hit times (CRT-PMT alignment), and the Side FEB
+    # residual offsets (`timeoffset` of the CRT timing database) added to the Side hit times
+    DataTimeOffset:       6.5
+    SideFebTimeOffsets:   true
 
 }
 

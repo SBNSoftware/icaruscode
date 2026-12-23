@@ -31,6 +31,8 @@ void CRTHitRecoAlg::reconfigure(const fhicl::ParameterSet& pset) {
   fCSVFile = pset.get<std::string>("CSVFile", "");
   fData = pset.get<bool>("Data", false);
   fGlobalT0Offset = pset.get<double>("GlobalT0Offset",0.);
+  fDataTimeOffset = pset.get<double>("DataTimeOffset", 0.);
+  fSideFebTimeOffsets = pset.get<bool>("SideFebTimeOffsets", false);
   ConfigureTopTimeCalib(pset);
   ConfigureSouthTimeCorr(pset);
   ConfigureSideGlobalTrigger(pset);
@@ -508,6 +510,16 @@ sbn::crt::CRTHit CRTHitRecoAlg::FillCRTHit(
 
 }  // CRTHitRecoAlg::FillCRTHit()
 
+//--------------------------------------------------------------------------------------------
+void CRTHitRecoAlg::ShiftHitTime(sbn::crt::CRTHit& hit, double dt) {
+  if (dt == 0.) return;
+  hit.ts1_ns += dt;
+  hit.ts0_ns_corr += dt;
+  hit.ts0_ns += dt;
+  if (hit.ts0_ns >= 1e9) { hit.ts0_ns -= 1e9; ++hit.ts0_s; hit.ts0_s_corr += 1.; }
+  else if (hit.ts0_ns < 0.) { hit.ts0_ns += 1e9; --hit.ts0_s; hit.ts0_s_corr -= 1.; }
+}
+
 //------------------------------------------------------------------------------------------
 int64_t CRTHitRecoAlg::RegionDelay(std::string const& region) const {
   return fSiPMtoFEBdelay +
@@ -650,6 +662,7 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeTopHit(
   CRTHit hit = FillCRTHit({mac}, pesmap, petot, thit, thit1, plane,
                           hitpoint.X(), hitpointerr[0], hitpoint.Y(),
                           hitpointerr[1], hitpoint.Z(), hitpointerr[2], region);
+  if (fData) ShiftHitTime(hit, fDataTimeOffset);
 
   return hit;
 
@@ -713,6 +726,7 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeBottomHit(art::Ptr<CRTData> data) {
   CRTHit hit = FillCRTHit({mac}, pesmap, petot, thit, thit1, plane, hitpoint.X(),
                           hitpointerr[0], hitpoint.Y(), hitpointerr[1],
                           hitpoint.Z(), hitpointerr[2], region);
+  if (fData) ShiftHitTime(hit, fDataTimeOffset);
 
   return hit;
 
@@ -1408,6 +1422,17 @@ sbn::crt::CRTHit CRTHitRecoAlg::MakeSideHit(
   CRTHit hit = FillCRTHit(macs, pesmap, petot, thit, thit1, plane, hitpoint[0],
                           hitpointerr[0], hitpoint[1], hitpointerr[1],
                           hitpoint[2], hitpointerr[2], region);
+  if (fData) {
+    // global CRT-PMT offset + mean residual offset of the hit FEBs (CRT timing database)
+    double dt = fDataTimeOffset;
+    if (fSideFebTimeOffsets && !febTimes.empty()) {
+      double sum = 0.;
+      for (auto const& ft : febTimes)
+        if (auto const* timing = fChannelMap->getCRTFEBTimingBySimMac(ft.mac)) sum += timing->timeOffset;
+      dt += sum / febTimes.size();
+    }
+    ShiftHitTime(hit, dt);
+  }
 
   return hit;
 }

@@ -123,6 +123,8 @@ class icarus::crt::CRTHitRecoAlg {
   std::ofstream filecsv;
   bool fData;  ///< look for only data
   double fGlobalT0Offset;  ///< Offset to be applied to MC CRT hit times.
+  double fDataTimeOffset;  ///< [ns] added to all data CRT hit times (CRT-PMT alignment)
+  bool fSideFebTimeOffsets;  ///< add the Side FEB `timeoffset` of the CRT timing database (data)
   // See DocDB 34763 for CRT Time distributions before and after this 
   // fGlobalT0Offset parameter was moved to the  CRTHitRecoAlg.
 
@@ -156,6 +158,9 @@ class icarus::crt::CRTHitRecoAlg {
 
   /// Delay [ns] of a South FEB: SiPMtoFEBdelay + propDelay * distance from the readout + module offset.
   double SouthFebDelay(int mac, int chan, geo::Point_t const& hitPoint);
+
+  /// Shifts all the time stamps of a hit by `dt` [ns].
+  static void ShiftHitTime(sbn::crt::CRTHit& hit, double dt);
 
   /// GDML module number (`volAuxDetMINOSmodule<N>...`) of an AuxDet, -1 if none.
   int ModuleNumber(std::size_t adid) const;
