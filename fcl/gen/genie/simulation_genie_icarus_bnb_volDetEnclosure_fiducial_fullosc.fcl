@@ -1,5 +1,5 @@
 # Author: Nupur Oza
-# fcl to generate BNB neutrinos with flavor swap (numu --> nue),
+# fcl to generate BNB muon neutrinos with flavor replaced (numu --> nue),
 # and keep only events with a CC interaction
 
 #include "FilterNeutrinoActive.fcl"
