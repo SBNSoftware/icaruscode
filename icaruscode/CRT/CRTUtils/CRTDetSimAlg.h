@@ -20,6 +20,7 @@
 #include "CLHEP/Random/RandFlat.h"
 #include "CLHEP/Random/RandGauss.h"
 #include "CLHEP/Random/RandPoisson.h"
+#include "CLHEP/Random/RandExponential.h"
 
 //C++ includes
 #include <cmath>
@@ -130,6 +131,9 @@ class icarus::crt::CRTDetSimAlg {
     vector<double> fTopDDWalkCorr;   //!< walk correction per bin [ns]
     double fTopDDGlobalShift = 0.;   //!< global shift of the walk table [ns]
     double fTopDDTimeSmear = 0.;     //!< gaussian time resolution [ns]
+    vector<double> fTopDDTailQminEdges;  //!< late tail: faintest-fibre charge bin edges [PE]; none = no tail
+    vector<double> fTopDDTailTau;        //!< late tail mean [ns] per (q_min bin, distance index 0-7), row-major
+    vector<double> fTopDDTailMedian;     //!< median of smearing + tail per cell, subtracted (walk table is a median)
     /// Top CRT ADC response with the per-channel pedestal and gain of the CRT database (as the reconstruction).
     bool   fTopUseDBCalib = true;
     double fQThresholdPEC = 0.;  //!< CERN threshold in PE: (QThresholdC - QPed) / QSlope

@@ -85,8 +85,19 @@ namespace icarus{
                    << " entries but TimeWalkFaintestChannelEdges has " << fTopDDWalkEdges.size() << " (expected one more).\n";
            fTopDDGlobalShift = dd.get<double>("GlobalShift", 0.);
            fTopDDTimeSmear = dd.get<double>("TimeSmear");
+           fTopDDTailQminEdges = dd.get<vector<double>>("TailQminEdges", {});
+           fTopDDTailTau = dd.get<vector<double>>("TailTau", {});
+           if (!fTopDDTailQminEdges.empty() && fTopDDTailTau.size() != 8 * (fTopDDTailQminEdges.size() - 1))
+               throw cet::exception("CRTDetSimAlg")
+                   << "TopCRTDataDrivenTiming: TailTau has " << fTopDDTailTau.size() << " entries, expected 8 x "
+                   << (fTopDDTailQminEdges.size() - 1) << " (q_min bins x distance index).\n";
+           fTopDDTailMedian.clear();
+           for (double const tau : fTopDDTailTau)
+               fTopDDTailMedian.push_back(icarus::crt::TopCRTGaussExpMedian(fTopDDTimeSmear, tau));
            mf::LogInfo("CRTDetSimAlg") << "Top CRT data-driven timing: " << fTopDDWalkCorr.size()
-               << " walk bins, global shift " << fTopDDGlobalShift << " ns, smearing " << fTopDDTimeSmear << " ns";
+               << " walk bins, global shift " << fTopDDGlobalShift << " ns, smearing " << fTopDDTimeSmear << " ns, "
+               << (fTopDDTailTau.empty() ? std::string("no late tail")
+                                         : std::to_string(fTopDDTailQminEdges.size() - 1) + " x 8 late-tail cells");
        }
        // Top and Side CRT ADC response from the database calibration (pedestal and gain per channel)
        fTopUseDBCalib = p.get<bool>("TopCRTUseDBCalibration", true);
@@ -1238,14 +1249,26 @@ namespace icarus{
 
         // weakest of the four fibres of the two strips
         double qmin = std::numeric_limits<double>::max();
+        int chmin = 2 * sA;
         for (int const ch : {2 * sA, 2 * sA + 1, 16 + 2 * sB, 17 + 2 * sB})
-            qmin = std::min(qmin, pe[ch]);
+            if (pe[ch] < qmin) { qmin = pe[ch]; chmin = ch; }
+
+        // late tail at low light (photostatistics of the faintest fibre), median-subtracted
+        double tail = 0.;
+        if (!fTopDDTailTau.empty() && qmin >= fTopDDTailQminEdges.front() && qmin < fTopDDTailQminEdges.back()) {
+            size_t const iq = std::distance(fTopDDTailQminEdges.begin(),
+                std::upper_bound(fTopDDTailQminEdges.begin(), fTopDDTailQminEdges.end(), qmin)) - 1;
+            size_t const cell = iq * 8 + icarus::crt::TopCRTFibreDistanceIndex(chmin < 16, sA, sB);
+            if (fTopDDTailTau[cell] > 0.)
+                tail = CLHEP::RandExponential::shoot(&fRandEngine, fTopDDTailTau[cell]) - fTopDDTailMedian[cell];
+        }
 
         double const t = ttrue + fGlobalT0Offset
             + icarus::crt::TopCRTSectorTimingCorr[sB * 8 + sA]
             - icarus::crt::TopCRTWalkCorrection(fTopDDWalkEdges, fTopDDWalkCorr, qmin)
             + fTopDDGlobalShift
-            + CLHEP::RandGauss::shoot(&fRandEngine, 0., fTopDDTimeSmear);
+            + CLHEP::RandGauss::shoot(&fRandEngine, 0., fTopDDTimeSmear)
+            + tail;
         return (t > 0.) ? static_cast<uint64_t>(std::llround(t)) : 0;
     }//CRTDetSimAlg::TopDataDrivenTime()
 

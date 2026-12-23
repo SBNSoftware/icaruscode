@@ -51,6 +51,30 @@ namespace icarus::crt {
     return corr[bin];
   }
 
+  /// Distance index of a fibre from its SiPMs (0 = at the SiPMs, 7 = far end, 23 cm steps);
+  /// layer A (channels 0-15) is read at layer B strip 0, layer B at layer A strip 7.
+  inline int TopCRTFibreDistanceIndex(bool inLayerA, int sA, int sB)
+  { return inLayerA ? sB : 7 - sA; }
+
+  /// Median of a Gaussian (0, `sigma`) plus an exponential delay of mean `tau` [ns].
+  inline double TopCRTGaussExpMedian(double sigma, double tau)
+  {
+    if (tau <= 0.) return 0.;
+    if (sigma <= 0.) return tau * std::log(2.);
+    if (tau < 0.05 * sigma) return tau;   // nearly Gaussian, avoids overflow below
+    auto const Phi = [](double z) { return 0.5 * std::erfc(-z / std::sqrt(2.)); };
+    auto const cdf = [&](double x) {
+      return Phi(x / sigma)
+        - std::exp(-x / tau + 0.5 * sigma * sigma / (tau * tau)) * Phi(x / sigma - sigma / tau);
+    };
+    double lo = -5. * sigma, hi = 5. * sigma + 10. * tau;
+    for (int i = 0; i < 100; ++i) {
+      double const mid = 0.5 * (lo + hi);
+      (cdf(mid) < 0.5 ? lo : hi) = mid;
+    }
+    return 0.5 * (lo + hi);
+  }
+
 } // namespace icarus::crt
 
 #endif // ICARUSCODE_CRT_CRTUTILS_TOPCRTTIMINGTABLES_H
