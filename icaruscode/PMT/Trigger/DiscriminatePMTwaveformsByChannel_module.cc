@@ -271,13 +271,11 @@ class icarus::trigger::DiscriminatePMTwaveformsByChannel: public art::EDProducer
       Comment("read thresholds from this PMT configuration run by run")
       };
     
-    fhicl::Sequence<fhicl::TableAs<ChannelInfo_t, ChannelConfig>> Thresholds {
+    fhicl::OptionalSequence<fhicl::TableAs<ChannelInfo_t, ChannelConfig>> Thresholds {
       Name("Thresholds"),
       Comment
-        ("thresholds for the specified channels; overrides `ThresholdList`"),
-      std::vector<ChannelInfo_t>{}
+        ("thresholds for the specified channels; overrides `ThresholdList`")
       };
-    
     
     fhicl::OptionalAtom<unsigned int> NChannels {
       Name("NChannels"),
@@ -485,7 +483,10 @@ icarus::trigger::DiscriminatePMTwaveformsByChannel::DiscriminatePMTwaveformsByCh
   , fThresholdList(config().ThresholdList())
   , fThresholdsFromPMTconfig
     (util::fhicl::getOptionalValue(config().ThresholdsFromPMTconfig))
-  , fChannelInfos(readChannelInfoSpecs(config().Thresholds()))
+  , fChannelInfos(readChannelInfoSpecs(
+      util::fhicl::getOptionalValue(config().Thresholds)
+        .value_or(std::vector<ChannelInfo_t>{})
+      ))
   , fOutputInstanceName(config().OutputInstanceName())
   , fSavePMTcoverage(config().SavePMTcoverage())
   , fLogCategory(config().OutputCategory())
