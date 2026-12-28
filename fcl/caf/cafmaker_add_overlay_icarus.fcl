@@ -4,4 +4,8 @@ services.BackTrackerService.BackTracker.OverrideRealData: true
 services.ParticleInventoryService.ParticleInventory.OverrideRealData: true
 
 physics.producers.cafmaker.OverrideRealData: true
+
+# Disble old blinding scheme--switch to decimated datasets.
+# Writes 1 unblinded file with 10% of sample. Old blinding scheme was wasteful
+# from a production standpoint and not reproducible.
 physics.producers.cafmaker.CreateBlindedCAF: false
