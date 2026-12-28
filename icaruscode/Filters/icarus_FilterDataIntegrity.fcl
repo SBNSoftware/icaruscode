@@ -3,6 +3,8 @@ BEGIN_PROLOG
 icarus_FilterDataIntegrity:
 { 
   module_type:     "FilterDataIntegrity"
+  IgnoredFragmentIDs: [ 12465, 12466, 12467, 12468, 12469, 12470, 12471, 12472, 12473 ]   #ignore bottom CRT readouts
+  IgnoredContainers:  [ "ContainerBottomCRT" ]  #ignored fragment collections
 }
 
 END_PROLOG
