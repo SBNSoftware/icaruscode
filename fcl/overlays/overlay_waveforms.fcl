@@ -22,7 +22,7 @@ physics.producers: {
     PMTOverlayRaw:      false
     PMTOverlayHits:     false
     CRTOverlayHits:     false
-    TPCRawInputLabels: ["daqTPCROI:PHYSCRATEDATATPCEERAW", "daq:TPCEE"]
+    TPCRawInputLabels: ["daqTPCROI:PHYSCRATEDATATPCEERAW", "daq0:TPCEE"]
   }
   overlayTPCRawEW:
   {
@@ -34,7 +34,7 @@ physics.producers: {
     PMTOverlayRaw:      false
     PMTOverlayHits:     false
     CRTOverlayHits:     false
-    TPCRawInputLabels: ["daqTPCROI:PHYSCRATEDATATPCEWRAW", "daq:TPCEW"]
+    TPCRawInputLabels: ["daqTPCROI:PHYSCRATEDATATPCEWRAW", "daq1:TPCEW"]
   }
   overlayTPCRawWE:
   {
@@ -46,7 +46,7 @@ physics.producers: {
     PMTOverlayRaw:     false
     PMTOverlayHits:    false
     CRTOverlayHits:    false
-    TPCRawInputLabels: ["daqTPCROI:PHYSCRATEDATATPCWERAW", "daq:TPCWE"]
+    TPCRawInputLabels: ["daqTPCROI:PHYSCRATEDATATPCWERAW", "daq2:TPCWE"]
   }
   overlayTPCRawWW:
   {
@@ -58,7 +58,7 @@ physics.producers: {
     PMTOverlayRaw:     false
     PMTOverlayHits:    false
     CRTOverlayHits:    false
-    TPCRawInputLabels: ["daqTPCROI:PHYSCRATEDATATPCWWRAW", "daq:TPCWW"]
+    TPCRawInputLabels: ["daqTPCROI:PHYSCRATEDATATPCWWRAW", "daq3:TPCWW"]
   }
 
   overlayOpWaveforms:
