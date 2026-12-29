@@ -3,6 +3,15 @@
 
 #include "icaruscode/CRT/CRTUtils/CRTDetSimAlg.h"
 
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <tuple>
+
+#include "art/Framework/Services/Registry/ServiceHandle.h"
+#include "cetlib_except/exception.h"
+#include "messagefacility/MessageLogger/MessageLogger.h"
+
 #include "larcore/Geometry/AuxDetGeometry.h"
 
 namespace icarus{
@@ -63,6 +72,128 @@ namespace icarus{
        fLayerCoincidenceWindowC = p.get<double>("LayerCoincidenceWindowC");
        fLayerCoincidenceWindowM = p.get<double>("LayerCoincidenceWindowM");
        fLayerCoincidenceWindowD = p.get<double>("LayerCoincidenceWindowD");
+       fTopCRTCoincidenceTime = p.get<bool>("TopCRTCoincidenceTime", false);
+       fTopDDTiming = false;
+       fhicl::ParameterSet dd;
+       if (p.get_if_present("TopCRTDataDrivenTiming", dd) && dd.get<bool>("Enable", false)) {
+           fTopDDTiming = true;
+           fTopDDWalkEdges = dd.get<vector<double>>("TimeWalkFaintestChannelEdges", {});
+           fTopDDWalkCorr = dd.get<vector<double>>("WalkCorrection", {});
+           if (!fTopDDWalkCorr.empty() && fTopDDWalkCorr.size() + 1 != fTopDDWalkEdges.size())
+               throw cet::exception("CRTDetSimAlg")
+                   << "TopCRTDataDrivenTiming: WalkCorrection has " << fTopDDWalkCorr.size()
+                   << " entries but TimeWalkFaintestChannelEdges has " << fTopDDWalkEdges.size() << " (expected one more).\n";
+           fTopDDGlobalShift = dd.get<double>("GlobalShift", 0.);
+           fTopDDTimeSmear = dd.get<double>("TimeSmear");
+           fTopDDTailQminEdges = dd.get<vector<double>>("TailQminEdges", {});
+           fTopDDTailTau = dd.get<vector<double>>("TailTau", {});
+           if (!fTopDDTailQminEdges.empty() && fTopDDTailTau.size() != 8 * (fTopDDTailQminEdges.size() - 1))
+               throw cet::exception("CRTDetSimAlg")
+                   << "TopCRTDataDrivenTiming: TailTau has " << fTopDDTailTau.size() << " entries, expected 8 x "
+                   << (fTopDDTailQminEdges.size() - 1) << " (q_min bins x distance index).\n";
+           fTopDDTailMedian.clear();
+           for (double const tau : fTopDDTailTau)
+               fTopDDTailMedian.push_back(icarus::crt::TopCRTGaussExpMedian(fTopDDTimeSmear, tau));
+           mf::LogInfo("CRTDetSimAlg") << "Top CRT data-driven timing: " << fTopDDWalkCorr.size()
+               << " walk bins, global shift " << fTopDDGlobalShift << " ns, smearing " << fTopDDTimeSmear << " ns, "
+               << (fTopDDTailTau.empty() ? std::string("no late tail")
+                                         : std::to_string(fTopDDTailQminEdges.size() - 1) + " x 8 late-tail cells");
+       }
+       // Top and Side CRT ADC response from the database calibration (pedestal and gain per channel)
+       fTopUseDBCalib = p.get<bool>("TopCRTUseDBCalibration", true);
+       fQThresholdPEC = (fQThresholdC - fQPed) / fQSlope;
+       {
+           auto const v = p.get<std::vector<int>>("SideFEBsWithSwappedReadout", {}); 
+           fSideFEBsWithSwappedReadout = std::set<int>(v.begin(), v.end());
+       }
+       fTopFullReadout = p.get<bool>("TopCRTFullReadout", false);
+       fTopPedRMS = p.get<double>("TopCRTPedestalRMS", 0.);
+       fTopHoldWindow = p.get<double>("TopCRTHoldWindow", 50.);
+       if (fTopFullReadout)
+           mf::LogInfo("CRTDetSimAlg") << "Top CRT full readout: pedestal RMS " << fTopPedRMS
+               << " ADC, hold window " << fTopHoldWindow << " ns";
+       if (fTopUseDBCalib && !fChannelMap) {
+           try {
+               fChannelMap = art::ServiceHandle<icarusDB::IICARUSChannelMap const>{}.get();
+           }
+           catch (cet::exception const& e) {
+               throw cet::exception("CRTDetSimAlg", "", e)
+                   << "TopCRTUseDBCalibration requires the IICARUSChannelMap service (CRT gain database);"
+                   << " configure it (e.g. services.IICARUSChannelMap: @local::icarus_channelmappinggservice_sqlite)"
+                   << " or set TopCRTUseDBCalibration: false.\n";
+           }
+       }
+       if (!fTopUseDBCalib) fChannelMap = nullptr;
+       fTopLYScale.clear();
+       for (auto const& row : p.get<vector<vector<double>>>("TopCRTChannelLYScale", {})) {
+           if (row.size() != 3 || row[2] < 0.)
+               throw cet::exception("CRTDetSimAlg")
+                   << "TopCRTChannelLYScale entries must be [ mac5, channel, scale >= 0 ].\n";
+           fTopLYScale[{ int(std::lround(row[0])), int(std::lround(row[1])) }] = row[2];
+       }
+       mf::LogInfo("CRTDetSimAlg") << "Top CRT ADC response: "
+           << (fTopUseDBCalib ? "database pedestal/gain per channel" : "nominal QPed/QSlope")
+           << ", threshold " << fQThresholdPEC << " PE, " << fTopLYScale.size()
+           << " channels with light yield scale";
+
+       // Top CRT data-driven light sharing between the two fibres of a strip
+       fTopTransShare = false;
+       fhicl::ParameterSet ts;
+       if (p.get_if_present("TopCRTTransverseSharing", ts) && ts.get<bool>("Enable", false)) {
+           fTopTransShare = true;
+           fTopTSPos = ts.get<vector<double>>("Positions");
+           fTopTSAsym[0] = ts.get<vector<double>>("AsymmetryChannels0to15");
+           fTopTSAsym[1] = ts.get<vector<double>>("AsymmetryChannels16to31");
+           fTopTSNorm = ts.get<double>("Normalisation");
+           auto const sm = ts.get<vector<double>>("LightSmearing", {0., 0.});
+           if (sm.size() != 2) throw cet::exception("CRTDetSimAlg") << "TopCRTTransverseSharing.LightSmearing needs 2 values.\n";
+           fTopLightSmear[0] = sm[0]; fTopLightSmear[1] = sm[1];
+           for (auto const& a : fTopTSAsym)
+               if (a.size() != fTopTSPos.size() || fTopTSPos.size() < 2)
+                   throw cet::exception("CRTDetSimAlg")
+                       << "TopCRTTransverseSharing: Positions and Asymmetry tables must have the same size (>= 2).\n";
+           mf::LogInfo("CRTDetSimAlg") << "Top CRT data-driven transverse light sharing: "
+               << fTopTSPos.size() << " knots, normalisation " << fTopTSNorm;
+       }
+
+       // Top CRT data-driven longitudinal profile
+       fTopLongProf = false;
+       fhicl::ParameterSet lp;
+       if (p.get_if_present("TopCRTLongitudinalProfile", lp) && lp.get<bool>("Enable", false)) {
+           fTopLongProf = true;
+           fTopLPDist = lp.get<vector<double>>("Distances");
+           fTopLPRel[0] = lp.get<vector<double>>("RelativeLight10mmChannels");
+           fTopLPRel[1] = lp.get<vector<double>>("RelativeLight15mmChannels");
+           fTopLPRefDist = lp.get<double>("ReferenceDistance") * 0.01;
+           for (auto const& r : fTopLPRel)
+               if (r.size() != fTopLPDist.size() || fTopLPDist.size() < 2)
+                   throw cet::exception("CRTDetSimAlg")
+                       << "TopCRTLongitudinalProfile: Distances and RelativeLight tables must have the same size (>= 2).\n";
+           mf::LogInfo("CRTDetSimAlg") << "Top CRT data-driven longitudinal profile: " << fTopLPDist.size() << " points";
+       }
+
+       // Top CRT light yield from the database: averages of the position dependence over the strip
+       fTopUseDBLY = p.get<bool>("TopCRTUseDBLightYield", false);
+       if (fTopUseDBLY) {
+           if (!fTopUseDBCalib)
+               throw cet::exception("CRTDetSimAlg")
+                   << "TopCRTUseDBLightYield requires TopCRTUseDBCalibration: true (the light yield is tied to the gains).\n";
+           constexpr int N = 2000;
+           constexpr double halfWidth = 11.5, length = 1.84;   // strip half width [cm], length [m]
+           double sumT = 0., sumL[2] = {0., 0.};
+           for (int i = 0; i < N; ++i) {
+               double const f = (i + 0.5) / N;
+               pair<double,double> const t = GetTransAtten(halfWidth * (2. * f - 1.));
+               sumT += t.first + t.second;
+               for (int g: {0, 1}) sumL[g] += TopLongProfile(length * f, g);
+           }
+           fTopTransMean = (fTopTransShare && fTopTSNorm > 0.) ? fTopTSNorm : sumT / N;
+           for (int g: {0, 1}) fTopLongMean[g] = sumL[g] / N;
+           mf::LogInfo("CRTDetSimAlg") << "Top CRT light yield per channel from the CRT calibration database [PE/MeV];"
+               << " average fibre factor sum " << fTopTransMean << ", longitudinal profile " << fTopLongMean[0]
+               << ", " << fTopLongMean[1] << " (TopCRTChannelLYScale ignored)";
+       }
+
        //fAbsLenEffC = p.get<double>("AbsLenEffC");
        //fAbsLenEffM = p.get<double>("AbsLenEffM");
        //fAbsLenEffD = p.get<double>("AbsLenEffD");
@@ -275,8 +406,12 @@ namespace icarus{
                       for(size_t dat=0; dat<passingData.size(); dat++) {
                           if(passingData[dat].channel!=chanTmpData->channel)
                               continue;
-                          adctmp = passingData[dat].adc;
-                          adctmp += chanTmpData->adc;
+                          // signals of the same channel within the bias time: add the ADC values;
+                          // Top CRT: the pedestal of the channel counted once (CERN modules only, the
+                          // other subsystems keep the original sum)
+                          double const ped = (trg.second.type == 'c')
+                              ? TopChannelCalib(trg.first, chanTmpData->channel).first : 0.;
+                          adctmp = std::lround(passingData[dat].adc + chanTmpData->adc - ped);
                           if(adctmp>fQMax) adctmp = fQMax;
                           passingData[dat].adc = adctmp;
                           passingIDE.push_back(idetmp);
@@ -334,10 +469,17 @@ namespace icarus{
 
                   if(passingData.size()>passingIDE.size()) 
                       std::cout << "data/IDE size mismatch!" <<  passingData.size()-passingIDE.size() << std::endl;
-                  FillAdcArr(passingData,adc);
-                  dataCol.push_back(std::make_pair(
-                    FillCRTData(trg.first,event,ttrig,ttrig,adc),
-                    passingIDE) );
+                  if (trg.second.type == 'c' && fTopFullReadout) FillTopAdcArr(trg.first, passingData, passingIDE, trg.second, adc);
+                  else FillAdcArr(passingData,adc);
+                  {
+                    uint64_t const tstamp = (trg.second.type!='c') ? ttrig
+                      : fTopDDTiming ? TopDataDrivenTime(trg.first, passingData, passingIDE, ttrig)
+                      : fTopCRTCoincidenceTime ? TopCoincidenceTime(passingData, trg.second.chanlayer, ttrig)
+                      : ttrig;
+                    dataCol.push_back(std::make_pair(
+                      FillCRTData(trg.first,event,tstamp,tstamp,adc),
+                      passingIDE) );
+                  }
 
                   if (fUltraVerbose) std::cout << " ...success!" << std::endl;
                   event++;
@@ -384,10 +526,17 @@ namespace icarus{
 
                   if(passingData.size()>passingIDE.size()) 
                       std::cout << "data/IDE size mismatch! " << passingData.size()-passingIDE.size() << std::endl;
-                  FillAdcArr(passingData,adc);
-                  dataCol.push_back( std::make_pair(
-                    FillCRTData(trg.first,event,ttrig,ttrig,adc),
-                    passingIDE) );
+                  if (trg.second.type == 'c' && fTopFullReadout) FillTopAdcArr(trg.first, passingData, passingIDE, trg.second, adc);
+                  else FillAdcArr(passingData,adc);
+                  {
+                    uint64_t const tstamp = (trg.second.type!='c') ? ttrig
+                      : fTopDDTiming ? TopDataDrivenTime(trg.first, passingData, passingIDE, ttrig)
+                      : fTopCRTCoincidenceTime ? TopCoincidenceTime(passingData, trg.second.chanlayer, ttrig)
+                      : ttrig;
+                    dataCol.push_back( std::make_pair(
+                      FillCRTData(trg.first,event,tstamp,tstamp,adc),
+                      passingIDE) );
+                  }
                   if (fUltraVerbose) 
                       std::cout << " ...success!" << std::endl;
                   event++;
@@ -549,6 +698,16 @@ namespace icarus{
 
         // ------------- loop over AuxDetIDEs ---------
         // Simulate the CRT response for each hit in this strip
+        // Top CRT: relative light fluctuation of this strip in the event, common to its two fibres
+        double topLightFactor = 1.;
+        if (auxDetType == 'c' && fTopTransShare && fTopLightSmear[adsid < 8 ? 0 : 1] > 0.)
+            topLightFactor = std::max(0., 1. + fTopLightSmear[adsid < 8 ? 0 : 1] * CLHEP::RandGauss::shoot(&fRandEngine, 0., 1.));
+        // Top CRT: end of the strip (sign of the local z) with the SiPMs. In data both the light yield and the light
+        // propagation time (TopCRTSectorTimingCorr) place the SiPMs of strips 0-7 at the side of strip 8, and those
+        // of strips 8-15 at the side of strip 7.
+        double topReadoutEnd = 1.;
+        if (auxDetType == 'c')
+            topReadoutEnd = (adsGeo.toLocalCoords(adGeo.SensitiveVolume(adsid < 8 ? 8 : 7).GetCenter()).Z() < 0.) ? -1. : 1.;
         for (auto const& ide : ides ) {
             // count true number of energy deposits for each strip
             if (auxDetType=='c') fNsim_c++;
@@ -582,25 +741,93 @@ namespace icarus{
             double qr = fUseEdep ? ide.energyDeposited / fQ0 : 1.0;
             if (auxDetType == 'c'&& layid==0) qr *= 1.5; //c bottom layer strips 50% thicker
 
-            //longitudinal distance (m) along the strip for fiber atten. calculation
-            //assuming SiPM is on +z end (also -z for m modules)
-            double distToReadout = abs( adsGeo.HalfLength() - svHitPosLocal.Z())*0.01;
+            //longitudinal distance (m) along the strip for fiber atten. 
+            // Note fromn Francesco: I found that the simulation swapped the readout position
+            // in several cases. Top CRT are alwasys swapped, for the Side CRT i found this
+            // happening in the South horizontal layers.
+            double readoutEnd = topReadoutEnd;
+            if (auxDetType == 'm' && fCrtutils->NFeb(adid) == 1 && fSideFEBsWithSwappedReadout.count(fCrtutils->ADToMac(adid).first))
+                readoutEnd = -1.;
+            double distToReadout = abs( readoutEnd*adsGeo.HalfLength() - svHitPosLocal.Z())*0.01;
             double distToReadout2 = abs(-adsGeo.HalfLength() - svHitPosLocal.Z())*0.01;
 
             double npeExpected = GetLongAtten(distToReadout) * qr;
+            if (auxDetType == 'c' && fTopLongProf) {
+                // data-driven profile
+                npeExpected = GetLongAtten(fTopLPRefDist) * TopLongProfile(distToReadout, adsid < 8 ? 0 : 1) * qr;
+            }
             double npeExpected2 = GetLongAtten(distToReadout2) * qr;
 
             //Attenuation factor for transverse propegation in the bulk (c modules only)
             double abs0=1.0, abs1=1.0;
             if(auxDetType=='c'){
-                pair<double,double> tmp = GetTransAtten(svHitPosLocal.X());
+                pair<double,double> tmp;
+                if (fTopTransShare) {
+                    auto const wx = adsGeo.toWorldCoords(geo::AuxDetSensitiveGeo::LocalVector_t{1., 0., 0.});
+                    double const c[3] = { wx.X(), wx.Y(), wx.Z() };
+                    int const iax = (std::abs(c[0]) >= std::abs(c[1]) && std::abs(c[0]) >= std::abs(c[2])) ? 0
+                                  : (std::abs(c[1]) >= std::abs(c[2]) ? 1 : 2);
+                    tmp = TopTransverseSharing(svHitPosLocal.X() * (c[iax] > 0 ? 1. : -1.), adsid);
+                    if (fTopTSNorm <= 0.) {
+                        pair<double,double> const ta = GetTransAtten(svHitPosLocal.X());
+                        double const sum = ta.first + ta.second;
+                        tmp = { tmp.first * sum, tmp.second * sum };
+                    }
+                }
+                else
+                    tmp = GetTransAtten(svHitPosLocal.X());
                 abs0 = tmp.first;
                 abs1 = tmp.second;
             }
 
+            int channel0ID=0, channel1ID=0;
+            pair<uint8_t,uint8_t> macs = fCrtutils->ADToMac(adid);
+            mac5 = macs.first;
+            int changroup = fCrtutils->ADToChanGroup(adid);
+
+            switch (auxDetType){
+                case 'c' :
+                    channel0ID = 2 * adsid + 0;
+                    channel1ID = 2 * adsid + 1;
+                    break;
+                case 'd' :
+                    channel0ID = adsid;
+                    break;
+                case 'm' :
+                    channel0ID = adsid/2 + 10*(changroup-1);
+                    if (fCrtutils->NFeb(adid)==2)  {
+                        mac5dual = macs.second;
+                    }
+                    break;
+            }
+
+            if (mac5==UINT8_MAX) mf::LogError("CRT") << "mac addrs not set!";
+
+            double ped0 = fQPed, gain0 = fQSlope, ped1 = fQPed, gain1 = fQSlope;
+            double ly0 = 1., ly1 = 1.;
+            if (auxDetType == 'c') {
+                std::tie(ped0, gain0) = TopChannelCalib(mac5, channel0ID);
+                std::tie(ped1, gain1) = TopChannelCalib(mac5, channel1ID);
+                ly0 = TopChannelLYScale(mac5, channel0ID);
+                ly1 = TopChannelLYScale(mac5, channel1ID);
+            }
+            double const thr0 = (auxDetType == 'c') ? ped0 + gain0 * fQThresholdPEC : fQThresholdC;
+            double const thr1 = (auxDetType == 'c') ? ped1 + gain1 * fQThresholdPEC : fQThresholdC;
+
             //# photons arriving at SiPM
-            double npeExp0 = npeExpected * abs0;;
-            double npeExp1 = npeExpected * abs1;
+            double npeExp0 = npeExpected * abs0 * ly0;
+            double npeExp1 = npeExpected * abs1 * ly1;
+            if (auxDetType == 'c' && fTopUseDBLY) {
+                // light yield from the database [PE/MeV, average over the strip] times the deposited energy
+                // and the position dependence
+                int const group = adsid < 8 ? 0 : 1;
+                double const light = (fUseEdep ? ide.energyDeposited : fQ0) * 1000.
+                    * TopLongProfile(distToReadout, group) / fTopLongMean[group] / (0.5 * fTopTransMean);
+                npeExp0 = light * abs0 * TopChannelLightYield(mac5, channel0ID);
+                npeExp1 = light * abs1 * TopChannelLightYield(mac5, channel1ID);
+            }
+
+            npeExp0 *= topLightFactor; npeExp1 *= topLightFactor;
             double npeExp0Dual = npeExpected2 * abs0;
 
             //apply Birks' quenching if requested
@@ -636,11 +863,14 @@ namespace icarus{
             //int ppsTicks = 
             //  CLHEP::RandFlat::shootInt(&fRandEngine, trigClock.Frequency() * 1e6);
 
-            // SiPM and ADC response: Npe to ADC counts
-            uint16_t q0 = 
-              CLHEP::RandGauss::shoot(&fRandEngine, fQPed + fQSlope * npe0, fQRMS * sqrt(npe0));
-            uint16_t q1 = 
-              CLHEP::RandGauss::shoot(&fRandEngine, fQPed + fQSlope * npe1, fQRMS * sqrt(npe1));
+            // SiPM and ADC response: Npe to ADC counts (single-PE width scaled with the channel gain)
+            // Top CRT full readout: pedestal (zero-PE) noise added in quadrature
+            double const pn = (auxDetType == 'c' && fTopFullReadout) ? fTopPedRMS : 0.;
+            double const w0 = fQRMS * gain0 / fQSlope, w1 = fQRMS * gain1 / fQSlope;
+            uint16_t q0 = std::max(0., CLHEP::RandGauss::shoot(&fRandEngine, ped0 + gain0 * npe0,
+                                                               std::sqrt(pn * pn + w0 * w0 * npe0)));
+            uint16_t q1 = std::max(0., CLHEP::RandGauss::shoot(&fRandEngine, ped1 + gain1 * npe1,
+                                                               std::sqrt(pn * pn + w1 * w1 * npe1)));
             uint16_t q0Dual = 
               CLHEP::RandGauss::shoot(&fRandEngine, fQPed + fQSlope * npe0Dual, fQRMS * sqrt(npe0Dual));
 
@@ -648,40 +878,12 @@ namespace icarus{
             if(q1>fQMax) q1 = fQMax;
             if(q0Dual>fQMax) q0Dual = fQMax;
 
-           // Adjacent channels on a strip are numbered sequentially.
-            //
-            // In the AuxDetChannelMapAlg methods, channels are identified by an
-            // AuxDet name (retrievable given the hit AuxDet ID) which specifies a
-            // module, and a channel number from 0 to 32.
-
-            int channel0ID=0, channel1ID=0;
-            pair<uint8_t,uint8_t> macs = fCrtutils->ADToMac(adid);
-            mac5 = macs.first;
-            int changroup = fCrtutils->ADToChanGroup(adid);
-
-            switch (auxDetType){
-                case 'c' :
-                    channel0ID = 2 * adsid + 0;
-                    channel1ID = 2 * adsid + 1;
-                    break;
-                case 'd' :
-                    channel0ID = adsid;
-                    break;
-                case 'm' :
-                    channel0ID = adsid/2 + 10*(changroup-1);
-                    if (fCrtutils->NFeb(adid)==2)  {
-                        mac5dual = macs.second;
-                    }
-                    break;
-            }
-
-           if (mac5==UINT8_MAX) mf::LogError("CRT") << "mac addrs not set!";
 
             // Apply ADC threshold and strip-level coincidence (both fibers fire)
             if (auxDetType=='c') {
-                if ((fApplyStripCoinC && q0>fQThresholdC && q1>fQThresholdC
+                if ((fApplyStripCoinC && q0>thr0 && q1>thr1
                     && lar::util::absDiff(t0,t1)<fStripCoincidenceWindow)||
-                    (!fApplyStripCoinC && (q0>fQThresholdC || q1>fQThresholdC)) )
+                    (!fApplyStripCoinC && (q0>thr0 || q1>thr1)) )
                 {
                     Tagger& tagger = fTaggers[mac5];
                     tagger.layerid.insert(layid);
@@ -690,19 +892,35 @@ namespace icarus{
                     tagger.reg = region;
                     tagger.type = 'c';
                     tagger.modid = adid;
-                    if (q0>fQThresholdC) {
+                    if (q0>thr0) {
                         tagger.data.push_back(
                           std::make_pair(FillChanData(channel0ID,q0,t0),ide));
                         fNchandat_c++;
                     }
-                    else fNmissthr_c++;
-                    if (q1>fQThresholdC) {
+                    else {
+                        fNmissthr_c++;
+                        if (fTopFullReadout) tagger.subthr.push_back(std::make_pair(FillChanData(channel0ID,q0,t0),ide));
+                    }
+                    if (q1>thr1) {
                         tagger.data.push_back(
                           std::make_pair(FillChanData(channel1ID,q1,t1),ide));
                         fNchandat_c++;
                     }
-                    else fNmissthr_c++;
+                    else {
+                        fNmissthr_c++;
+                        if (fTopFullReadout) tagger.subthr.push_back(std::make_pair(FillChanData(channel1ID,q1,t1),ide));
+                    }
                     //nchandat_c+=2;
+                }
+                else if (fTopFullReadout && (npe0 > 0 || npe1 > 0)) {
+                    Tagger& tagger = fTaggers[mac5];
+                    tagger.chanlayer[channel0ID] = layid;
+                    tagger.chanlayer[channel1ID] = layid;
+                    tagger.reg = region;
+                    tagger.type = 'c';
+                    tagger.modid = adid;
+                    tagger.subthr.push_back(std::make_pair(FillChanData(channel0ID,q0,t0),ide));
+                    tagger.subthr.push_back(std::make_pair(FillChanData(channel1ID,q1,t1),ide));
                 }
             }//if fiber-fiber coincidence
 
@@ -757,7 +975,7 @@ namespace icarus{
             //print detsim info (if enabled)
             if (fUltraVerbose&&
                (
-                 (auxDetType=='c' && q0>fQThresholdC && q1>fQThresholdC && lar::util::absDiff(t0, t1) < fStripCoincidenceWindow) ||
+                 (auxDetType=='c' && q0>thr0 && q1>thr1 && lar::util::absDiff(t0, t1) < fStripCoincidenceWindow) ||
                  (auxDetType=='d' && q0>fQThresholdD ) ||
                  (auxDetType=='m' && (q0>fQThresholdM || q0Dual>fQThresholdM)) ))
               std::cout << '\n'
@@ -839,7 +1057,7 @@ namespace icarus{
     }
 
     //---------------------------------------------------------------
-    double CRTDetSimAlg::GetLongAtten(const double dist) {
+    double CRTDetSimAlg::GetLongAtten(const double dist) const {
 
         double pes=0.0;
 
@@ -923,6 +1141,137 @@ namespace icarus{
 
     //----------------------------------------------------------------
     // function to make fill CRTData products a bit easer
+    //-------------------------------------------------------------------------------------------------------------
+    uint64_t CRTDetSimAlg::TopCoincidenceTime(const vector<ChanData>& data, const map<int,int>& chanlayer,
+                                              uint64_t tfallback) const
+    {
+        map<int, pair<int, uint64_t>> strips;
+        for (auto const& d : data) {
+            auto& s = strips[d.channel / 2];
+            s.first++;
+            s.second = std::max(s.second, d.ts);
+        }
+        uint64_t constexpr none = std::numeric_limits<uint64_t>::max();
+        uint64_t tlayer[2] = {none, none};  // earliest strip with both fibres, per layer
+        for (auto const& [strip, s] : strips) {
+            if (s.first < 2) continue;
+            auto const it = chanlayer.find(2 * strip);
+            if (it == chanlayer.end() || it->second < 0 || it->second > 1) continue;
+            tlayer[it->second] = std::min(tlayer[it->second], s.second);
+        }
+        if (tlayer[0] == none || tlayer[1] == none) return tfallback;
+        return std::max(tlayer[0], tlayer[1]);
+    }//CRTDetSimAlg::TopCoincidenceTime()
+
+    //-------------------------------------------------------------------------------------------------------------
+    pair<double,double> CRTDetSimAlg::TopChannelCalib(int mac5, int channel) const
+    {
+        if (fChannelMap) {
+            auto const [gain, ped] = fChannelMap->getSideCRTCalibrationMap(mac5, channel);
+            if (gain > 0.) return { ped, gain };
+            if (fTopNoDBCalibMacs.insert(mac5).second)
+                mf::LogWarning("CRTDetSimAlg") << "Top CRT FEB " << mac5 << " (channel " << channel
+                    << ") not in the CRT gain database: nominal QPed/QSlope used.";
+        }
+        return { fQPed, fQSlope };
+    }
+
+    //-------------------------------------------------------------------------------------------------------------
+    pair<double,double> CRTDetSimAlg::TopTransverseSharing(double u, int strip) const
+    {
+        auto const& asym = fTopTSAsym[strip < 8 ? 0 : 1];   // channel 2*strip: 0-15 or 16-31
+        double const au = std::min(std::abs(u), fTopTSPos.back());
+        auto const it = std::upper_bound(fTopTSPos.begin(), fTopTSPos.end(), au);
+        size_t const i = std::clamp<size_t>(std::distance(fTopTSPos.begin(), it), 1, fTopTSPos.size() - 1);
+        double const f = (au - fTopTSPos[i - 1]) / (fTopTSPos[i] - fTopTSPos[i - 1]);
+        double const a = (u < 0 ? -1. : 1.) * (asym[i - 1] + f * (asym[i] - asym[i - 1]));
+        double const norm = (fTopTSNorm > 0.) ? fTopTSNorm : 1.;   // <= 0: pair total set by the caller
+        return { 0.5 * norm * (1. + a), 0.5 * norm * (1. - a) };
+    }
+
+    //-------------------------------------------------------------------------------------------------------------
+    double CRTDetSimAlg::TopChannelLYScale(int mac5, int channel) const
+    {
+        auto const it = fTopLYScale.find({ mac5, channel });
+        return (it == fTopLYScale.end()) ? 1. : it->second;
+    }
+
+    //-------------------------------------------------------------------------------------------------------------
+    double CRTDetSimAlg::TopChannelLightYield(int mac5, int channel) const
+    {
+        double const ly = fChannelMap->getTopCRTLightYield(mac5, channel);
+        if (ly < 0.)
+            throw cet::exception("CRTDetSimAlg") << "TopCRTUseDBLightYield: no light yield in the CRT calibration database for"
+                << " mac5 " << mac5 << " channel " << channel << " (database version or tag without the 'lightyield' column?).\n";
+        return ly;
+    }
+
+    //-------------------------------------------------------------------------------------------------------------
+    double CRTDetSimAlg::TopLongProfile(double dist, int group) const
+    {
+        if (!fTopLongProf) return GetLongAtten(dist) / GetLongAtten(fTopLPRefDist);
+        // table in cm, linear interpolation, clamped at the table ends
+        auto const& rel = fTopLPRel[group];
+        double const dcm = dist * 100.;
+        if (dcm <= fTopLPDist.front()) return rel.front();
+        if (dcm >= fTopLPDist.back()) return rel.back();
+        size_t const i = std::distance(fTopLPDist.begin(),
+            std::upper_bound(fTopLPDist.begin(), fTopLPDist.end(), dcm));
+        double const f = (dcm - fTopLPDist[i - 1]) / (fTopLPDist[i] - fTopLPDist[i - 1]);
+        return rel[i - 1] + f * (rel[i] - rel[i - 1]);
+    }
+
+    //-------------------------------------------------------------------------------------------------------------
+    uint64_t CRTDetSimAlg::TopDataDrivenTime(int mac5, const vector<ChanData>& data,
+                                             const vector<AuxDetIDE>& ides, uint64_t tfallback)
+    {
+        int chmax[2] = {-1, -1};
+        double pemax[2] = {-1., -1.};
+        double pe[32] = {0.};
+        for (auto const& d : data) {
+            if (d.channel < 0 || d.channel > 31) continue;
+            auto const [ped, gain] = TopChannelCalib(mac5, d.channel);
+            pe[d.channel] = std::max(0., (d.adc - ped) / gain);
+            int const lay = (d.channel < 16) ? 0 : 1;
+            if (pe[d.channel] > pemax[lay]) { pemax[lay] = pe[d.channel]; chmax[lay] = d.channel; }
+        }
+        if (chmax[0] < 0 || chmax[1] < 0) return tfallback;
+        int const sA = chmax[0] / 2, sB = chmax[1] / 2 - 8;  // strips (MakeTopHit maxx, maxz - 8)
+
+        // true time: earliest deposit in the two strips
+        double ttrue = std::numeric_limits<double>::max();
+        for (size_t i = 0; i < data.size() && i < ides.size(); ++i) {
+            int const s = data[i].channel / 2;
+            if (s != sA && s != sB + 8) continue;
+            ttrue = std::min(ttrue, 0.5 * (ides[i].entryT + ides[i].exitT));
+        }
+        if (ttrue == std::numeric_limits<double>::max()) return tfallback;
+
+        // weakest of the four fibres of the two strips
+        double qmin = std::numeric_limits<double>::max();
+        int chmin = 2 * sA;
+        for (int const ch : {2 * sA, 2 * sA + 1, 16 + 2 * sB, 17 + 2 * sB})
+            if (pe[ch] < qmin) { qmin = pe[ch]; chmin = ch; }
+
+        // late tail at low light (photostatistics of the faintest fibre), median-subtracted
+        double tail = 0.;
+        if (!fTopDDTailTau.empty() && qmin >= fTopDDTailQminEdges.front() && qmin < fTopDDTailQminEdges.back()) {
+            size_t const iq = std::distance(fTopDDTailQminEdges.begin(),
+                std::upper_bound(fTopDDTailQminEdges.begin(), fTopDDTailQminEdges.end(), qmin)) - 1;
+            size_t const cell = iq * 8 + icarus::crt::TopCRTFibreDistanceIndex(chmin < 16, sA, sB);
+            if (fTopDDTailTau[cell] > 0.)
+                tail = CLHEP::RandExponential::shoot(&fRandEngine, fTopDDTailTau[cell]) - fTopDDTailMedian[cell];
+        }
+
+        double const t = ttrue + fGlobalT0Offset
+            + icarus::crt::TopCRTSectorTimingCorr[sB * 8 + sA]
+            - icarus::crt::TopCRTWalkCorrection(fTopDDWalkEdges, fTopDDWalkCorr, qmin)
+            + fTopDDGlobalShift
+            + CLHEP::RandGauss::shoot(&fRandEngine, 0., fTopDDTimeSmear)
+            + tail;
+        return (t > 0.) ? static_cast<uint64_t>(std::llround(t)) : 0;
+    }//CRTDetSimAlg::TopDataDrivenTime()
+
     CRTData CRTDetSimAlg::FillCRTData(uint8_t mac, uint32_t entry, uint64_t t0, uint64_t t1, uint16_t adc[64]){
         CRTData dat;
         dat.fMac5 = mac;
@@ -947,6 +1296,34 @@ namespace icarus{
     }
 
     //---------------------------------------------------------------------------
+    void CRTDetSimAlg::FillTopAdcArr(int mac5, const vector<ChanData>& data, const vector<AuxDetIDE>& ides,
+                                     Tagger const& tagger, uint16_t arr[64]) {
+       FillAdcArr(data, arr);
+       if (ides.empty()) return;
+       std::array<bool, 32> locked{};
+       for (auto const& d : data) if (d.channel >= 0 && d.channel < 32) locked[d.channel] = true;
+       // charge of the other deposits of this module within the hold window of the triggering deposit
+       double const tTrig = 0.5 * (ides.front().entryT + ides.front().exitT);
+       std::array<double, 32> extra{};
+       std::array<int, 32> nextra{};
+       auto add = [&](vector<pair<ChanData,AuxDetIDE>> const& v) {
+           for (auto const& [cd, ide] : v) {
+               if (cd.channel < 0 || cd.channel >= 32 || locked[cd.channel]) continue;
+               if (std::abs(0.5 * (ide.entryT + ide.exitT) - tTrig) > fTopHoldWindow) continue;
+               extra[cd.channel] += double(cd.adc) - TopChannelCalib(mac5, cd.channel).first;
+               nextra[cd.channel]++;
+           }
+       };
+       add(tagger.data); add(tagger.subthr);
+       for (int chan = 0; chan < 32; chan++) {
+           if (locked[chan]) continue;
+           double const ped = TopChannelCalib(mac5, chan).first;
+           double const q = nextra[chan] ? ped + extra[chan]
+                                         : CLHEP::RandGauss::shoot(&fRandEngine, ped, fTopPedRMS);
+           arr[chan] = uint16_t(std::clamp(std::lround(q), 0L, long(fQMax)));
+       }
+    }
+
     void CRTDetSimAlg::FillAdcArr(const vector<ChanData>& data, uint16_t arr[64]) {
        for(int chan=0; chan<64; chan++)
            arr[chan] = 0;

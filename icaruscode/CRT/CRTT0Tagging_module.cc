@@ -116,6 +116,7 @@ private:
   double fMaximumDeltaT;
   bool fData;
   bool fSkipTruth;
+  geo::Vector_t fEastTrackOffset; ///< shift [cm] of the East cryostat tracks to the West cryostat frame (data only)
 
   icarus::crt::dataTools::TopCRTCentersMap fTopCRTCenterMap;
   icarus::crt::dataTools::TopCRTTransformations fTopCRTTransformations;
@@ -166,6 +167,13 @@ icarus::crt::CRTT0Tagging::CRTT0Tagging(fhicl::ParameterSet const& p)
       fData(p.get<bool>("isData", true)),
       fSkipTruth(p.get<bool>("skipTruth", false))
 {
+  // The CRT modules are aligned to the tracks of the West cryostat: East tracks need the measured East-West offset.
+  auto const eastOffset = p.get<std::vector<double>>("EastTrackOffset", {0., 0., 0.});
+  if (eastOffset.size() != 3) {
+    throw art::Exception{ art::errors::Configuration }
+      << "`EastTrackOffset` must have three values (x, y, z in cm), " << eastOffset.size() << " given";
+  }
+  fEastTrackOffset = {eastOffset[0], eastOffset[1], eastOffset[2]};
   
   produces< std::vector<anab::T0>                   >();
   produces< art::Assns<recob::Track , anab::T0>     >();
@@ -248,6 +256,9 @@ void icarus::crt::CRTT0Tagging::produce(art::Event& e)
   const geo::WireReadoutGeom *wireReadout = &art::ServiceHandle<geo::WireReadout>()->Get();
   
   mf::LogDebug("CRTT0Tagging: ") << "beginning production" << '\n';
+
+  // Data corrections (East track offset, realignment table) are not applied to simulated events,
+  bool const realData = fData && e.isRealData();
 
   auto t0col = std::make_unique< std::vector<anab::T0> > ();
   auto trackAssn = std::make_unique< art::Assns<recob::Track, anab::T0> >();
@@ -466,6 +477,7 @@ void icarus::crt::CRTT0Tagging::produce(art::Event& e)
         if(thisDriftedTrack.outbound>0) continue;
         icarus::crt::PCAResults driftedPCAResults=fMatchingAlg.PCAfit(thisDriftedTrack.sp);
         icarus::crt::TranslationVector translVector = {driftedPCAResults.eigenVector1, driftedPCAResults.mean};
+        if(realData && cryo==0) translVector.mean += fEastTrackOffset; // only for the CRT projection, the track is not modified
         int crtSys=fCrtUtils.MacToTypeCode(crtHit.feb_id[0]);
         if(crtSys==2) continue; // lets discard Bottom CRT Hits for the moment
 
@@ -478,7 +490,7 @@ void icarus::crt::CRTT0Tagging::produce(art::Event& e)
 
         geo::Point_t CRTHitCoordinate = {crtHit.x_pos, crtHit.y_pos, crtHit.z_pos};
 
-        if(fData && fTopCRTTransformations.imported){ // Realignment only applies to Data, not MC
+        if(realData && fTopCRTTransformations.imported){ // Realignment only applies to Data, not MC
           if(crtSys==0){
             CRTHitCoordinate = icarus::crt::dataTools::ApplyTransformation(crtHit, TopCRTCorrection, fTopCRTCenterMap);
           }
@@ -535,6 +547,7 @@ void icarus::crt::CRTT0Tagging::produce(art::Event& e)
         icarus::crt::PCAResults driftedMatchedPCAResults=fMatchingAlg.PCAfit(thisMatchedDriftedTrack.sp);
         fEvent=e.event();
         fRun=e.run();
+        fSubRun=e.subRun();
         fCrtRegion=bestCrtCand.CRThit.plane;
         fCrtSys=matchedSys;
         fCryo=cryo;

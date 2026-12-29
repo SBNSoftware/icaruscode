@@ -6,6 +6,7 @@ icarus_crtt0tagging_data:
 {
    @table::icarus_crtt0tagging_base
    isData:                 true    # Data
+   EastTrackOffset: [2.9, 0.0, 0.0]  # [cm] East cryostat tracks shifted to the West frame (reference of the CRT alignment)
    skipTruth:              false   # skipTruth
 
    module_type:         "CRTT0Tagging"

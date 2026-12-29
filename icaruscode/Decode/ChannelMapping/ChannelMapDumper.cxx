@@ -210,6 +210,19 @@ void dumpCRTmapping(icarusDB::IICARUSChannelMapProvider const& mapping) {
     log << "\nTop CRT  HW=" << HWaddress << " -> sim=" << simMac;
   }
   
+  log << "\nCRT FEB timing (cable delay, reset delay, time offset) [ns]:";
+  for (int const subsystem: { 1, 2 }) {
+    for (unsigned int const HWaddress: util::counter(MaxHWmac)) {
+      auto const* timing = mapping.getCRTFEBTiming(subsystem, HWaddress);
+      if (!timing) continue; // not present
+      log << "\n" << (subsystem == 1? "Top": "Side") << " CRT HW=" << HWaddress
+        << " sim=" << timing->simMac5 << ": " << timing->cableDelay << ", "
+        << timing->resetDelay << ", " << timing->timeOffset;
+      if (timing->changeTime > 0)
+        log << " (cable delay " << timing->cableDelayAfter << " from unix time " << timing->changeTime << ")";
+    }
+  }
+  
   // the interface does not provide any clue on which mac5 and chan values are
   // available, so we have to skip this
   // std::pair<double, double> const = mapping.getSideCRTCalibrationMap(mac5, chan);

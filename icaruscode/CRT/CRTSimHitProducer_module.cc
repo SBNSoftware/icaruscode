@@ -160,6 +160,9 @@ namespace crt {
       <<"Number of SiPM hits = "<<crtList.size();
 
     vector<art::Ptr<CRTData>> crtData = hitAlg.PreselectCRTData(crtList, triggerTimestamp);
+    // CreateCRTHits returns indices into the time-ordered data: order crtData the same way
+    std::stable_sort(crtData.begin(), crtData.end(),
+      [](art::Ptr<CRTData> const& a, art::Ptr<CRTData> const& b){ return a->fTs0 < b->fTs0; });
 
     vector<std::pair<CRTHit, vector<int>>> crtHitPairs = hitAlg.CreateCRTHits(crtData, triggerTimestamp);
     //vector<std::pair<CRTHit, vector<int>>> crtHitPairs = hitAlg.CreateCRTHits(crtList);
@@ -175,7 +178,7 @@ namespace crt {
 
       for(auto const& data_i : crtHitPair.second){
 
-        Hitassn->addSingle(hitPtr, crtList[data_i]);
+        Hitassn->addSingle(hitPtr, crtData[data_i]);
       }
     }
       

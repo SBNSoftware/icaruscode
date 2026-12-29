@@ -42,6 +42,7 @@
 #include "timing_icarus.fcl"
 #include "pmt_channel_status_icarus.fcl"
 #include "pmt_calibration_icarus.fcl"
+#include "channelmapping_icarus.fcl"
 
 BEGIN_PROLOG
 
@@ -127,6 +128,7 @@ icarus_detsim_services: {
     IPMTTimingCorrectionService:       @local::icarus_pmttimingservice
     IPMTChannelStatusService:          @local::icarus_pmt_channel_status
     IPhotonCalibratorService:          @local::icarus_photon_calibration
+    IICARUSChannelMap:                 @local::icarus_channelmappinggservice  # need CRT gain and LY database for simulation
 
 } # icarus_detsim_services
 

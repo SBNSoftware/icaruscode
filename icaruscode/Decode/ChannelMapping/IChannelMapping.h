@@ -53,6 +53,15 @@ class icarusDB::IChannelMapping {
    */
   virtual bool SelectPeriod(icarusDB::RunPeriod period) = 0;
   
+  /**
+   *  @brief Prepares the tool to serve the CRT calibration of the specified run.
+   *  @param run the run to be served
+   *  @return whether the CRT calibration values are going to be different
+   * 
+   * The default implementation has a single CRT calibration for all the runs.
+   */
+  virtual bool SelectCRTCalibrationRun(int /* run */) { return false; }
+  
   
   // --- BEGIN --- TPC mapping -------------------------------------------------
   /// @name TPC mapping.
@@ -101,6 +110,14 @@ class icarusDB::IChannelMapping {
   /// Fill CRT calibration information.
   virtual int BuildSideCRTCalibrationMap
     (SideCRTChannelToCalibrationMap&) const = 0;
+  
+  /// Fill Top CRT light yield information (empty if not supported  or not present in the database).
+  virtual int BuildTopCRTLightYieldMap(TopCRTChannelToLightYieldMap& map) const
+    { map.clear(); return 0; }
+  
+  /// Fill CRT FEB timing constants by (subsystem, hardware mac5) (empty if not supported).
+  virtual int BuildCRTFEBTimingMap(CRTFEBTimingMap& map) const
+    { map.clear(); return 0; }
   
   /// @}
   // --- END ----- CRT mapping -------------------------------------------------

@@ -77,7 +77,7 @@ public:
 
 private:
   uint64_t CalculateTimestamp(icarus::crt::BernCRTTranslator& hit);
-  void     CorrectForCableDelay(icarus::crt::BernCRTTranslator & hit);
+  void     CorrectForCableDelay(icarus::crt::BernCRTTranslator & hit, long eventTime);
   bool     IsSideCRT(icarus::crt::BernCRTTranslator & hit);
 
   // Declare member data here.
@@ -86,9 +86,6 @@ private:
   /// Selector object detecting all the suitable data products.
   util::RegexDataProductSelector const fInputTagPatterns;
   bool fDropRawDataAfterUse; ///< Clear fragment data product cache after use.
-  
-  std::map<uint8_t, int32_t> FEB_delay_side; //<mac5, delay in ns>
-  std::map<uint8_t, int32_t> FEB_delay_top;  //<mac5, delay in ns>
 };
 
 
@@ -106,24 +103,7 @@ crt::DecoderICARUSCRT::DecoderICARUSCRT(fhicl::ParameterSet const& p)
   produces< std::vector<icarus::crt::CRTData> >();
   
   mayConsumeMany<artdaq::Fragments>();
-
-  {
-    std::vector<std::vector<int32_t> > delays =  p.get<std::vector<std::vector<int32_t> > >("FEB_delay_side");
-    for(auto & feb : delays) {
-      int32_t & mac = feb[0];
-      int32_t & d   = feb[1];
-      FEB_delay_side[mac] = d;
-    }
-  }
-
-  {
-    std::vector<std::vector<int32_t> > delays =  p.get<std::vector<std::vector<int32_t> > >("FEB_delay_top");
-    for(auto & feb : delays) {
-      int32_t & mac = feb[0];
-      int32_t & d   = feb[1];
-      FEB_delay_top[mac] = d;
-    }
-  }
+  // FEB cable delays: CRT timing database, through the channel mapping service (run dependent)
 }
 
 bool crt::DecoderICARUSCRT::IsSideCRT(icarus::crt::BernCRTTranslator & hit) {
@@ -132,25 +112,21 @@ bool crt::DecoderICARUSCRT::IsSideCRT(icarus::crt::BernCRTTranslator & hit) {
    */
   return (hit.fragment_ID & 0x3100) == 0x3100;
 }
-void crt::DecoderICARUSCRT::CorrectForCableDelay(icarus::crt::BernCRTTranslator & hit) {
+void crt::DecoderICARUSCRT::CorrectForCableDelay(icarus::crt::BernCRTTranslator & hit, long eventTime) {
   if(!hit.IsReference_TS0() && !hit.IsReference_TS1()) { //don't correct reference T0 and T1 hits for cable length
-    try {
-      int32_t delay;
-      if(IsSideCRT(hit)) {
-        delay = FEB_delay_side.at(hit.mac5);
-      }
-      else {
-        delay = FEB_delay_top.at(hit.mac5);
-      }
-      hit.ts0 += delay;
-      hit.ts0 %= 1'000'000'000;
-      if(hit.ts0 < 0) hit.ts0 += 1000'000'000; //just in case the cable offset is negative (should be positive normally)
-      hit.ts1 += delay;
-    } catch(const std::out_of_range & e) {
-      TLOG(TLVL_ERROR)<<"CRT MAC "<<(int)(hit.mac5)<<" not found in the FEB_delay array!!! Please update FEB_delay FHiCL file";
+    // subsystem 1: Top CRT, 2: Side CRT (CRT timing database)
+    auto const* timing = fChannelMap->getCRTFEBTiming(IsSideCRT(hit)? 2: 1, hit.mac5);
+    if (!timing) {
+      TLOG(TLVL_ERROR)<<"CRT MAC "<<(int)(hit.mac5)<<" not found in the CRT timing database!!!";
       throw cet::exception("DecoderICARUSCRT")
-        << "CRT MAC "<<(int)(hit.mac5)<<" not found in the FEB_delay array!!! Please update FEB_delay FHiCL file\n";
+        << "CRT MAC " << (int)(hit.mac5) << " (" << (IsSideCRT(hit)? "Side": "Top")
+        << " CRT) not found in the CRT timing database (TimingDBFileName of the channel mapping service)\n";
     }
+    int32_t const delay = timing->CableDelay(eventTime); // may change within a run
+    hit.ts0 += delay;
+    hit.ts0 %= 1'000'000'000;
+    if(hit.ts0 < 0) hit.ts0 += 1000'000'000; //just in case the cable offset is negative (should be positive normally)
+    hit.ts1 += delay;
   }
 }
 
@@ -216,8 +192,9 @@ void crt::DecoderICARUSCRT::produce(art::Event& evt)
   // vector: Mac5 -> its CRT data
   std::vector<icarus::crt::CRTData> allCRTdata;
   
+  long const eventTime = evt.time().timeHigh(); // unix time [s]
   for (auto & hit : hit_vector){
-    CorrectForCableDelay(hit);  //add PPS cable length
+    CorrectForCableDelay(hit, eventTime);  //add PPS cable length
 
     if(IsSideCRT(hit)) {
       std::array<Recipe_t, 3U> allRecipes;

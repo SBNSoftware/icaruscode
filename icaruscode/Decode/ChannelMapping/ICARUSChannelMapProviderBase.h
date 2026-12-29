@@ -233,6 +233,15 @@ class icarusDB::ICARUSChannelMapProviderBase
   virtual std::pair<double, double> getSideCRTCalibrationMap
     (int mac5, int chan) const override;
   
+  /// Returns the light yield of a Top CRT channel [PE/MeV], negative if missing.
+  virtual double getTopCRTLightYield(int mac5, int chan) const override;
+  
+  /// Returns the timing constants of a CRT FEB (subsystem, hardware mac5), `nullptr` if missing.
+  virtual CRTFEBTimingInfo const* getCRTFEBTiming(int subsystem, int hwMac5) const override;
+  
+  /// Returns the timing constants of a CRT FEB from its simulation mac5, `nullptr` if missing.
+  virtual CRTFEBTimingInfo const* getCRTFEBTimingBySimMac(int simMac5) const override;
+  
   /// @}
   /// --- END ----- CRT information --------------------------------------------
 
@@ -274,11 +283,21 @@ class icarusDB::ICARUSChannelMapProviderBase
 
   icarusDB::SideCRTChannelToCalibrationMap fSideCRTChannelToCalibrationMap;
   
+  icarusDB::TopCRTChannelToLightYieldMap fTopCRTChannelToLightYieldMap;
+  
+  icarusDB::CRTFEBTimingMap fCRTFEBTimingMap;
+  
+  std::map<int, icarusDB::CRTFEBTimingInfo const*> fCRTFEBTimingBySimMac; ///< into `fCRTFEBTimingMap`
+  
   // --- END ----- Cache -------------------------------------------------------
   
 
   /// Has the channel mapping tool fill the mapping caches.
   void readFromDatabase();
+  
+  /// Has the channel mapping tool fill the CRT calibration caches
+  /// (gains, pedestals, Top CRT light yield).
+  void readCRTCalibrationFromDatabase();
   
   /// Returns the list of records of all channels in the PMT readout board with
   /// the specified fragment.
