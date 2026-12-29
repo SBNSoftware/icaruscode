@@ -1,5 +1,5 @@
 /**
- * @file   icaruscode/Decode/ChannelMapping/ICARUSChannelMapProviderBase.txx
+ * @file   icaruscode/Decode/ChannelMapping/ICARUSChannelMapProviderBase.tcc
  * @author T. Usher (factorised by G. Petrillo, petrillo@slac.stanford.edu)
  * @see    icaruscode/Decode/ChannelMapping/ICARUSChannelMapProviderBase.h
  */

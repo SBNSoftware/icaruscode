@@ -253,6 +253,7 @@ physics: {
 
       # use the standard ICARUS pairing
       ChannelPairing: @local::icarus_trigger_channel_pairings
+      UseLVDSHWDB:    false
 
       # input does not include these channels:
       IgnoreChannels: @local::missing_pmt_channels

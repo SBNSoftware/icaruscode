@@ -1,7 +1,7 @@
 /**
  * @file   icaruscode/Decode/ChannelMapping/ICARUSChannelMapProviderBase.h
  * @author T. Usher (factorised by G. Petrillo, petrillo@slac.stanford.edu)
- * @see    icaruscode/Decode/ChannelMapping/ICARUSChannelMapProviderBase.cxx
+ * @see    icaruscode/Decode/ChannelMapping/ICARUSChannelMapProviderBase.txx
  */
 
 #ifndef ICARUSCODE_DECODE_CHANNELMAPPING_ICARUSCHANNELMAPPROVIDERBASE_H
@@ -123,7 +123,7 @@ class icarusDB::ICARUSChannelMapProviderBase
     {}
   
   
-  /// --- BEGIN --- Data period selection --------------------------------------
+  // --- BEGIN --- Data period selection ---------------------------------------
   /// @name Data period selection
   /// @{
   
@@ -134,14 +134,14 @@ class icarusDB::ICARUSChannelMapProviderBase
   virtual bool forPeriod(icarusDB::RunPeriod period) override;
   
   /// @}
-  /// --- END ----- Data period selection --------------------------------------
+  // --- END ----- Data period selection ---------------------------------------
   
   
-  /// --- BEGIN --- TPC information --------------------------------------------
+  // --- BEGIN --- TPC information ---------------------------------------------
   /// @name TPC information
   /// @{
   
-  /// --- BEGIN - - TPC fragment information - - - - - - - - - - - - - - - - -
+  // --- BEGIN - - TPC fragment information - - - - - - - - - - - - - - - - - -
   /// @name TPC fragment information
   /// @{
   
@@ -161,7 +161,7 @@ class icarusDB::ICARUSChannelMapProviderBase
     override;
   
   /// @}
-  /// --- END - - - TPC fragment information - - - - - - - - - - - - - - - - -
+  // --- END - - - TPC fragment information - - - - - - - - - - - - - - - - - -
   
   /**
    * @brief Returns the full TPC channel mapping.
@@ -176,7 +176,7 @@ class icarusDB::ICARUSChannelMapProviderBase
   virtual TPCReadoutBoardToChannelMap const& getReadoutBoardToChannelMap() const
     override;
   
-  /// --- BEGIN - - TPC board information  - - - - - - - - - - - - - - - - - -
+  // --- BEGIN - - TPC board information  - - - - - - - - - - - - - - - - - - -
   /// @name TPC board information
   /// @{
   
@@ -195,10 +195,10 @@ class icarusDB::ICARUSChannelMapProviderBase
     (unsigned int boardID) const override;
 
   /// @}
-  /// --- END - - - TPC board information  - - - - - - - - - - - - - - - - - -
+  // --- END - - - TPC board information  - - - - - - - - - - - - - - - - - - -
   
   
-  /// --- BEGIN --- PMT information --------------------------------------------
+  // --- BEGIN --- PMT information ---------------------------------------------
   /// @name PMT information
   /// @{
   
@@ -213,10 +213,10 @@ class icarusDB::ICARUSChannelMapProviderBase
     override;
   
   /// @}
-  /// --- END ----- PMT information --------------------------------------------
+  // --- END ----- PMT information ---------------------------------------------
 
 
-  /// --- BEGIN --- CRT information --------------------------------------------
+  // --- BEGIN --- CRT information ---------------------------------------------
   /// @name CRT information
   /// @{
   
@@ -234,7 +234,7 @@ class icarusDB::ICARUSChannelMapProviderBase
     (int mac5, int chan) const override;
   
   /// @}
-  /// --- END ----- CRT information --------------------------------------------
+  // --- END ----- CRT information ---------------------------------------------
 
   /// Returns the channel mapping database key for the specified PMT fragment ID.
   static constexpr unsigned int PMTfragmentIDtoDBkey(unsigned int fragmentID);

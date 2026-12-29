@@ -1,3 +1,7 @@
 #include "stage0_run2_wcdnn_icarus_mc.fcl"
 
+# use hardware database for whatever we can:
+physics.producers.pmtlvdsgates.ChannelPairing: @erase  # trigger simulation
+physics.producers.pmtlvdsgates.UseLVDSHWDB:     true   #
+
 #include "enable_overlay_sp.fcl"

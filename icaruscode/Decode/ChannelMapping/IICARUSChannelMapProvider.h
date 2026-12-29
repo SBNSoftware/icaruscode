@@ -52,7 +52,7 @@ class icarusDB::IICARUSChannelMapProvider: public util::CacheCounter {
   virtual ~IICARUSChannelMapProvider() noexcept = default;
   
   
-  /// --- BEGIN --- Data period selection --------------------------------------
+  // --- BEGIN --- Data period selection ---------------------------------------
   /// @name Data period selection
   /// @{
   
@@ -63,14 +63,14 @@ class icarusDB::IICARUSChannelMapProvider: public util::CacheCounter {
   virtual bool forPeriod(icarusDB::RunPeriod period) = 0;
   
   /// @}
-  /// --- END ----- Data period selection --------------------------------------
+  // --- END ----- Data period selection ---------------------------------------
   
   
-  /// --- BEGIN --- TPC information --------------------------------------------
+  // --- BEGIN --- TPC information ---------------------------------------------
   /// @name TPC information
   /// @{
   
-  /// --- BEGIN - - TPC fragment information - - - - - - - - - - - - - - - - - -
+  // --- BEGIN - - TPC fragment information - - - - - - - - - - - - - - - - - -
   /// @name TPC fragment information
   /// @{
   
@@ -88,7 +88,7 @@ class icarusDB::IICARUSChannelMapProvider: public util::CacheCounter {
     = 0;
   
   /// @}
-  /// --- END - - - TPC fragment information - - - - - - - - - - - - - - - - - -
+  // --- END - - - TPC fragment information - - - - - - - - - - - - - - - - - -
   
   /**
    * @brief Returns the full TPC channel mapping.
@@ -103,7 +103,7 @@ class icarusDB::IICARUSChannelMapProvider: public util::CacheCounter {
   virtual TPCReadoutBoardToChannelMap const& getReadoutBoardToChannelMap() const
     = 0;
   
-  /// --- BEGIN - - TPC board information  - - - - - - - - - - - - - - - - - - -
+  // --- BEGIN - - TPC board information  - - - - - - - - - - - - - - - - - - -
   /// @name TPC board information
   /// @{
   
@@ -122,10 +122,10 @@ class icarusDB::IICARUSChannelMapProvider: public util::CacheCounter {
     (unsigned int boardID) const = 0;
 
   /// @}
-  /// --- END - - - TPC board information  - - - - - - - - - - - - - - - - - - -
+  // --- END - - - TPC board information  - - - - - - - - - - - - - - - - - - -
   
   
-  /// --- BEGIN --- PMT information --------------------------------------------
+  // --- BEGIN --- PMT information ---------------------------------------------
   /// @name PMT information
   /// @{
   
@@ -140,10 +140,10 @@ class icarusDB::IICARUSChannelMapProvider: public util::CacheCounter {
     = 0;
   
   /// @}
-  /// --- END ----- PMT information --------------------------------------------
+  // --- END ----- PMT information ---------------------------------------------
 
 
-  /// --- BEGIN --- CRT information --------------------------------------------
+  // --- BEGIN --- CRT information ---------------------------------------------
   /// @name CRT information
   /// @{
   
@@ -161,7 +161,7 @@ class icarusDB::IICARUSChannelMapProvider: public util::CacheCounter {
     (int mac5, int chan) const = 0;
   
   /// @}
-  /// --- END ----- CRT information --------------------------------------------
+  // --- END ----- CRT information ---------------------------------------------
 
 }; // icarusDB::IICARUSChannelMapProvider
 
