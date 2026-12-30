@@ -3,12 +3,14 @@
 # @brief  Standard configuration for the ICARUS PMT channel status service.
 #
 
+#include "calibration_database_GlobalTags_icarus.fcl"
+
 BEGIN_PROLOG
 
 icarus_pmt_channel_status: {
   service_provider: PMTChannelStatusService
   DBname:        "pmt_voltage_data"
-  StatusTag:     "v1r3"
+  StatusTag:     @local::ICARUS_Calibration_GlobalTags.pmt_voltage_data
   DefaultStatus:  0       # kOff
   DefaultVoltage: 1500.0  # [V]
   Verbose:       false

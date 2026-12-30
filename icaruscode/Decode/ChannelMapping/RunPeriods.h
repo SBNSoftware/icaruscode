@@ -17,9 +17,11 @@ namespace icarusDB {
   
   /// List of run periods.
   enum class RunPeriod: unsigned int {
-    Runs0to2,       ///< Runs from the very beginning to the first part of Summer 2023.
+    Runs0to1,       ///< Runs from the very beginning to the end of Run 1 (run 9270).
+    Run2,           ///< Run 2 (from run 9271, 15 Dec 2022) to the first part of Summer 2023.
     Run2shutdownB1, ///< A few runs in Summer 2023, break point 1 (August 23-29).
-    Runs3andOn,     ///< Runs from last part of Summer 2023 on.
+    Run2shutdownB2, ///< Runs from August 29 to October 13, 2023 (run 10864).
+    Runs3andOn,     ///< Runs from October 13, 2023 (run 10865) on.
     
     // leave the following one as last, of course:
     NPeriods ///< Number of run periods.
@@ -70,10 +72,14 @@ struct icarusDB::RunPeriods {
   static constexpr RunPeriod withRun(int run)
     {
       
-      if (run < 10369) return RunPeriod::Runs0to2;
+      if (run < 9271) return RunPeriod::Runs0to1;
+      // PMT signal cables 31/34 and 97/99 crossed (from run 9271 to run 10864)
+      if (run < 10369) return RunPeriod::Run2;
       // new PMT mapping (swapped some digitizer channels)
       if (run < 10441) return RunPeriod::Run2shutdownB1;
       // new PMT mapping (swapped more digitizer channels)
+      if (run < 10865) return RunPeriod::Run2shutdownB2;
+      // PMT signal cables 31/34 and 97/99 no longer crossed
       if (run < 0xBADCAFE) return RunPeriod::Runs3andOn; // large value; reminds me of Fermilab
       
       return RunPeriod::NPeriods;

@@ -81,7 +81,7 @@ icarusDB::ICARUSChannelMapPostGres::ICARUSChannelMapPostGres
   : provider_type(params())
 {
   reg.sPreBeginRun.watch(this, &ICARUSChannelMapPostGres::preBeginRun);
-  forPeriod(RunPeriod::Runs0to2); // prepare for some run, in case anybody asks
+  forPeriod(RunPeriod::Runs0to1); // prepare for some run, in case anybody asks
 }
 
 

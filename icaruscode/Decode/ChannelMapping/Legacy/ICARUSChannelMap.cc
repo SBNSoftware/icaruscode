@@ -5,7 +5,7 @@
  */
 
 #include "icaruscode/Decode/ChannelMapping/Legacy/ICARUSChannelMap.h"
-#include "icaruscode/Decode/ChannelMapping/RunPeriods.h" // RunPeriod::Runs0to2
+#include "icaruscode/Decode/ChannelMapping/RunPeriods.h" // RunPeriod::Runs0to1
 
 // framework libraries
 #include "art/Framework/Services/Registry/ActivityRegistry.h"
@@ -18,7 +18,7 @@ icarusDB::ICARUSChannelMap::ICARUSChannelMap
   : ICARUSChannelMapProvider(pset)
 {
   reg.sPreBeginRun.watch(this, &ICARUSChannelMap::preBeginRun);
-  forPeriod(RunPeriod::Runs0to2); // prepare for some run, in case anybody asks
+  forPeriod(RunPeriod::Runs0to1); // prepare for some run, in case anybody asks
 }
 
 

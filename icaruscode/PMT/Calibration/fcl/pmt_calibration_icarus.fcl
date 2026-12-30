@@ -9,6 +9,7 @@
 #
 
 #include "calibrationtools.fcl"
+#include "calibration_database_GlobalTags_icarus.fcl"
 #include "icarus_spe.fcl"
 
 BEGIN_PROLOG
@@ -48,7 +49,7 @@ pmt_bkgphotons_calibration:
 icarus_photon_calibration:
 {
   service_provider: ICARUSPhotonCalibratorServiceFromDB
-  AreaTag:  "v1r2"
+  AreaTag:  @local::ICARUS_Calibration_GlobalTags.pmt_speareas_data
   Defaults: {
     SPEArea: @local::SPERun2.Area # ADC x tick, Run2 default
   }
